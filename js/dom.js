@@ -1,0 +1,77 @@
+// Small helpers for building the page. Text is always set as text, never
+// as HTML, so names typed by the user cannot become markup.
+export function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [name, value] of Object.entries(props)) {
+        if (typeof value === "function")
+            el.addEventListener("click", value);
+        else if (value === true)
+            el.setAttribute(name, "");
+        else if (value !== false && value !== undefined)
+            el.setAttribute(name === "label" ? "aria-label" : name, value);
+    }
+    el.append(...children.filter((c) => c !== null && c !== false && c !== undefined));
+    return el;
+}
+const Shapes = {
+    play: "M7 4.5v15l13-7.5z",
+    pause: "M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z",
+    attention: "M12 3 1.8 20.5h20.4zM11 9.5h2v5.5h-2zm0 7h2v2h-2z",
+    today: "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 2.2a7.3 7.3 0 1 1 0 14.6 7.3 7.3 0 0 1 0-14.6zM11 7v5.6l4 2.4 1.1-1.8-3-1.8V7z",
+    projects: "M3 5h4v4H3zm6.5 1h11.5v2H9.5zM3 10h4v4H3zm6.5 1h11.5v2H9.5zM3 15h4v4H3zm6.5 1h11.5v2H9.5z",
+    backup: "M12 2.5 6.5 8l1.5 1.5 2.9-2.9V15h2.2V6.6L16 9.5 17.500 8zM4 12v9h16v-9h-2.200v6.800H6.200V12z",
+};
+export function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", Shapes[name]);
+    path.setAttribute("fill-rule", "evenodd");
+    svg.append(path);
+    return svg;
+}
+export function swatch(color) {
+    const el = h("span", { class: "swatch" });
+    el.style.setProperty("--swatch", color);
+    return el;
+}
+export function field(label, input) {
+    return h("label", { class: "field" }, h("span", {}, label), input);
+}
+// A dialog. The first action is also what Enter does.
+export function sheet(title, body, actions) {
+    const error = h("p", { class: "error", role: "alert" });
+    let busy = false;
+    const act = async (a) => {
+        if (busy)
+            return;
+        busy = true;
+        try {
+            await a.run?.();
+            dialog.close();
+        }
+        catch (e) {
+            error.textContent = message(e);
+        }
+        finally {
+            busy = false;
+        }
+    };
+    const buttons = [...actions, { text: "Cancel" }].map((a, i) => h("button", { class: a.kind ?? "", type: i === 0 ? "submit" : "button",
+        onclick: i === 0 ? undefined : () => void act(a) }, a.text));
+    const form = h("form", {}, h("h2", {}, title), ...body, error, h("div", { class: "actions" }, ...buttons));
+    form.addEventListener("submit", e => {
+        e.preventDefault();
+        void act(actions[0]);
+    });
+    const dialog = h("dialog", { "aria-label": title }, form);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    // showModal() focuses the first control, which would open the time wheel.
+    if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.autofocus))
+        document.activeElement?.blur();
+}
+export const message = (e) => (e instanceof Error ? e.message : String(e));

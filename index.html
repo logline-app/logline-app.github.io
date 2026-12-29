@@ -1,6 +1,27 @@
 <!DOCTYPE html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nothing may be loaded from or sent to another server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#eef3f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1d29" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Logline">
+<meta name="format-detection" content="telephone=no, date=no">
+<meta name="robots" content="noindex">
 <title>Logline</title>
-<p>Logline: coming soon</p>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="notices" role="status"></div>
+<main id="view"></main>
+<nav id="tabs" hidden></nav>
+<noscript>Logline needs JavaScript.</noscript>
+</body>
 </html>

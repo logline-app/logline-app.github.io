@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Logline",
+  "short_name": "Logline",
+  "description": "Work time logger. Your hours stay on this phone.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b3f66",
+  "theme_color": "#0b3f66",
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
