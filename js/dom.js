@@ -61,7 +61,12 @@ export function sheet(title, body, actions) {
     };
     const buttons = [...actions, { text: "Cancel" }].map((a, i) => h("button", { class: a.kind ?? "", type: i === 0 ? "submit" : "button",
         onclick: i === 0 ? undefined : () => void act(a) }, a.text));
-    const form = h("form", {}, h("h2", {}, title), ...body, error, h("div", { class: "actions" }, ...buttons));
+    // showModal() focuses the first control, and on an iPhone that opens the
+    // time picker, even if the focus is taken away at once. So the title gets
+    // the focus, unless a field asks for it.
+    const wantsFocus = body.some(c => c instanceof Element && c.querySelector("[autofocus]"));
+    const heading = h("h2", wantsFocus ? {} : { tabindex: "-1", autofocus: true }, title);
+    const form = h("form", {}, heading, ...body, error, h("div", { class: "actions" }, ...buttons));
     form.addEventListener("submit", e => {
         e.preventDefault();
         void act(actions[0]);
@@ -70,8 +75,5 @@ export function sheet(title, body, actions) {
     dialog.addEventListener("close", () => dialog.remove());
     document.body.append(dialog);
     dialog.showModal();
-    // showModal() focuses the first control, which would open the time wheel.
-    if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.autofocus))
-        document.activeElement?.blur();
 }
 export const message = (e) => (e instanceof Error ? e.message : String(e));
