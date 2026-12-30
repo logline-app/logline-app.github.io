@@ -1,20 +1,11 @@
 // Reports of a week, month or year; a port of buildReport and the CSV files
-// of reportwriter.cpp, without what needs a contract or holidays (T26).
+// of reportwriter.cpp, without what needs a contract or holidays (T28).
 import { Bom, csvRow } from "./csv.js";
 import { formatHours } from "./hours.js";
 import { breakMinutes, workedMinutes } from "./intervals.js";
 import { inOrder } from "./projects.js";
-import { addDays, dayMonth, isoWeek, monday, timeText, weekday } from "./time.js";
-// The week (Monday first), month or year that date is in.
-export function rangeOf(period, date) {
-    if (period === "week")
-        return { first: monday(date), last: addDays(monday(date), 6) };
-    if (period === "year")
-        return { first: `${date.slice(0, 4)}-01-01`, last: `${date.slice(0, 4)}-12-31` };
-    const first = `${date.slice(0, 7)}-01`;
-    const next = `${addDays(first, 31).slice(0, 7)}-01`;
-    return { first, last: addDays(next, -1) };
-}
+import { addDays, dayMonth, isoWeek, rangeOf, timeText, weekday } from "./time.js";
+// --- Periods ---------------------------------------------------------------
 // A date in the period after (or before) the one that date is in.
 export const step = (period, date, forward) => {
     const { first, last } = rangeOf(period, date);

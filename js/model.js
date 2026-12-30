@@ -1,4 +1,5 @@
-export const EmptyData = { intervals: [], projects: [], allocations: [], days: [] };
+export const EmptyData = { intervals: [], projects: [], allocations: [], days: [],
+    contracts: [], daysOff: [], adjustments: [] };
 // A refusal with a message for the user. Nothing has changed.
 export class RuleError extends Error {
 }

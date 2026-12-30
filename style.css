@@ -164,7 +164,28 @@ button.link { background: none; color: var(--accent); font-weight: 600; padding:
 .entry .title .value { color: var(--text); font-weight: 600; white-space: nowrap; }
 .entry .tasks { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.field + .check { margin-top: 12px; }
+.check input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+
+/* Days off */
+.kind { border-bottom: 4px solid var(--kind); }
+.vacation { --kind: #4fa3e0; }
+.sick { --kind: #e0724f; }
+.other { --kind: #a57fd6; }
+.month { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-top: 4px; }
+.month > * { height: 44px; min-height: 0; }
+.month .head { display: grid; place-items: center; color: var(--dim); font-size: 13px; }
+.month .head:nth-child(-n+8) { height: 24px; }
+.cell { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 8px; background: var(--card); font-variant-numeric: tabular-nums; }
+.cell.free { background: none; color: var(--dim); }
+.cell.free:disabled { opacity: .7; }
+.cell span { position: absolute; inset: 0; display: grid; place-items: center; }
+.cell.now span { font-weight: 700; text-decoration: underline; }
+.cell i { flex: none; width: 100%; height: 100%; background: var(--kind); border: 2px solid var(--kind); opacity: .75; }
+.cell i.half { height: 50%; }
+.cell i.planned { opacity: .35; }
+.options { margin: 14px 0 0; padding: 0; border: 0; }
+.options legend { font-size: 15px; color: var(--dim); padding: 0; }
 
 /* Notices */
 #notices { max-width: 34rem; margin: 0 auto; padding: 0 16px; position: sticky; top: env(safe-area-inset-top); z-index: 1; }

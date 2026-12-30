@@ -1,8 +1,10 @@
 import { backupName, backupOverdueDays, backupText, parseBackup, summary } from "./backup.js";
+import { Contracts, removeAdjustment, removeContract, saveAdjustment, saveContract } from "./contracts.js";
 import * as days from "./days.js";
+import * as off from "./daysoff.js";
 import * as db from "./db.js";
 import { field, h, icon, message, sheet, swatch } from "./dom.js";
-import { formatHours, parseHours } from "./hours.js";
+import { formatHours, parseHours, parseNumber } from "./hours.js";
 import { installPage } from "./install.js";
 import * as iv from "./intervals.js";
 import { RuleError } from "./model.js";
@@ -18,6 +20,9 @@ let page = "today";
 let pastDay = null; // open on the Today page instead of today
 let period = "month";
 let reportDate = null; // in the period shown; null: the current one
+let offMonth = null; // a date in the month of the Days off page; null: this one
+let offKind = "vacation"; // what a tap there marks
+let offHalf = false;
 let errorText = "";
 let errorTimer;
 let applyUpdate = null;
@@ -251,7 +256,8 @@ function confirmSheet(title, text, button, run) {
     sheet(title, [h("p", {}, text)], [{ text: button, kind: "danger", run }]);
 }
 function addSheet(date) {
-    const [from, to] = iv.suggestNew(state.data.intervals, date, t.nowLocal()).map(timeInput);
+    const dayMin = new Contracts(state.data.contracts).at(date)?.dayLengthMin;
+    const [from, to] = iv.suggestNew(state.data.intervals, date, t.nowLocal(), dayMin).map(timeInput);
     sheet("Add interval", [isToday(date) ? null : h("p", {}, dayText(date)), h("div", { class: "pair" }, field("Start", from), field("End", to))], [
         { text: "Add", kind: "primary",
             run: () => {
@@ -305,17 +311,18 @@ function hoursSheet(date, project, minutes) {
 // --- Reports ---------------------------------------------------------------
 const Dot = " · ";
 const hoursText = (minutes) => `${formatHours(minutes)} h`;
+const daysNumber = (days) => rp.daysText(Math.round(days * 10) / 10);
 const daysText = (days) => {
-    const text = rp.daysText(days);
+    const text = daysNumber(days);
     return `${text} ${text === "1" ? "day" : "days"}`;
 };
 function reportsPage(now) {
     const today = iv.workDay(state.data.intervals, now);
     const date = reportDate ?? today;
-    const range = rp.rangeOf(period, date);
+    const range = t.rangeOf(period, date);
     const report = rp.buildReport(state.data, range, now);
     const open = (next, d) => {
-        const r = rp.rangeOf(next, d);
+        const r = t.rangeOf(next, d);
         period = next;
         reportDate = r.first <= today && today <= r.last ? null : d;
         render();
@@ -377,6 +384,190 @@ function csvSheet(report, name, fileName) {
         { text: "Projects", kind: "primary", run: file("projects", rp.projectsCsv) },
     ]);
 }
+// --- Days off --------------------------------------------------------------
+const Kinds = [["vacation", "Vacation"], ["sick", "Sick"], ["other", "Other"]];
+const kindText = (kind) => Kinds.find(([k]) => k === kind)[1];
+function daysOffPage(now) {
+    const today = iv.workDay(state.data.intervals, now);
+    const month = t.rangeOf("month", offMonth ?? today);
+    const open = (d) => { offMonth = d; render(); };
+    const arrow = (shape, label, forward) => h("button", { class: "arrow", label, onclick: () => open(rp.step("month", month.first, forward)) }, icon(shape));
+    const half = h("input", { type: "checkbox", checked: offHalf });
+    half.addEventListener("change", () => { offHalf = half.checked; });
+    const isNow = month.first <= today && today <= month.last;
+    return [
+        h("header", {}, h("h1", {}, "Days off")),
+        h("div", { class: "period" }, arrow("previous", "Previous month", false), h("h2", {}, rp.periodText("month", month.first)), arrow("next", "Next month", true)),
+        h("div", { class: "periods" }, ...Kinds.map(([kind, text]) => h("button", { class: `kind ${kind}`, "aria-pressed": String(kind === offKind),
+            onclick: () => { offKind = kind; render(); } }, text))),
+        h("label", { class: "check" }, half, "Half days"),
+        monthGrid(month, today),
+        hint("Tap a day to mark it, again to remove the mark. Paler days are planned."),
+        ...monthFigures(month.first, today),
+        isNow ? null : h("button", { class: "wide", onclick: () => open(null) }, "This month"),
+        h("button", { class: "wide", onclick: () => show("contract") }, "Contract"),
+    ].filter(e => e !== null);
+}
+function monthGrid(month, today) {
+    const marks = new Map();
+    for (const a of state.data.daysOff)
+        marks.set(a.workDate, [...(marks.get(a.workDate) ?? []), a]);
+    const cells = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => h("span", { class: "head" }, d));
+    // Always six weeks, so that the text below stays put.
+    for (let i = 0; i < 42; ++i) {
+        const d = t.addDays(t.monday(month.first), i);
+        const monday = t.monday(d);
+        if (d === monday)
+            cells.push(h("span", { class: "head" }, monday <= month.last ? String(t.isoWeek(d).week) : ""));
+        if (d < month.first || d > month.last) {
+            cells.push(h("span"));
+            continue;
+        }
+        const own = marks.get(d) ?? [];
+        const working = off.Calendar.isWorkingDay(d);
+        const what = own.map(a => `${a.fraction < 1 ? "half a day " : ""}${kindText(a.kind)}`);
+        cells.push(h("button", {
+            class: `cell${working ? "" : " free"}${d === today ? " now" : ""}`,
+            label: [t.dateText(d), ...what].join(", "), "aria-pressed": String(own.length > 0),
+            disabled: !working && own.length === 0, // can only be cleared
+            // Not tap(): days are marked quickly one after another, and each
+            // change is a transaction of its own.
+            onclick: () => void save(data => off.toggleDayOff(data, d, offKind, offHalf ? 0.5 : 1, t.nowLocal()))
+                .catch((e) => showError(message(e))),
+        }, ...own.map(a => h("i", { class: `${a.kind}${a.fraction < 1 ? " half" : ""}${d > today ? " planned" : ""}` })), h("span", {}, String(Number(d.slice(8))))));
+    }
+    return h("div", { class: "month" }, ...cells);
+}
+function monthFigures(month, today) {
+    const s = off.monthSummary(state.data, month, today);
+    const year = s.year.map(k => `${kindText(k.kind)} ${daysText(k.days)}`
+        + (k.planned > 0 ? ` (${daysNumber(k.planned)} planned)` : ""));
+    const figures = [
+        h("p", {}, (s.targetMin === null ? "No contract" : `Target ${hoursText(s.targetMin)}`)
+            + `${Dot}${s.workingDays} working days${s.daysOff > 0 ? `, ${daysNumber(s.daysOff)} off` : ""}`),
+        h("p", {}, `${month.slice(0, 4)}: ${year.join(Dot) || "no days off"}`),
+    ];
+    if (s.leave) {
+        const { left, allowance, leaveYear } = s.leave;
+        figures.push(h("p", { class: Math.round(left * 10) < 0 ? "error" : "" }, allowance === null
+            ? `Leave left ${daysText(left)}`
+            : `Vacation left ${daysNumber(left)} of ${daysText(allowance)}${Dot}${withYear(leaveYear.first)} – ${withYear(leaveYear.last)}`));
+    }
+    return figures;
+}
+// --- Contract --------------------------------------------------------------
+const contractText = (c) => [
+    c.kind === "annual" ? `Annual working time, ${hoursText(c.annualMin)} a year`
+        : `Regular working hours, ${c.percent} % of full time`,
+    `full day ${hoursText(c.dayLengthMin)}`,
+    c.vacationDays > 0 && `${daysText(c.vacationDays)} of vacation`,
+    !c.carry && "balance not carried over",
+].filter(Boolean).join(Dot);
+const withYear = (d) => `${t.dayMonth(d)} ${d.slice(0, 4)}`;
+function contractPage() {
+    const contracts = new Contracts(state.data.contracts);
+    const periods = [...state.data.contracts].sort((a, b) => (a.start < b.start ? 1 : -1));
+    const adjustments = [...state.data.adjustments].sort((a, b) => (a.workDate < b.workDate ? 1 : -1));
+    return [
+        h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show(hasDaysOff() ? "daysoff" : "backup") }, icon("previous")), h("div", {}, h("h1", {}, "Contract"))),
+        section("Contracts", ["Add", () => contractSheet(null)], [
+            periods.length ? h("ul", { class: "card" }, ...periods.map(c => entry(`From ${withYear(c.start)}`, "", [contractText(c)], "", () => contractSheet(c)))) : hint("No contract yet."),
+            hint("A contract lasts until the next one starts. If yours changes, add a new one instead of changing the old."),
+        ]),
+        periods.length + adjustments.length === 0 ? null
+            : section("Balance adjustments", ["Add", () => adjustmentSheet(null)], [
+                adjustments.length ? h("ul", { class: "card" }, ...adjustments.map(a => entry(withYear(a.workDate), signed(a.minutes), [a.note, contracts.at(a.workDate)?.carry ? "" : "Not in the balance: no contract that is carried over on this day"], "", () => adjustmentSheet(a)))) : null,
+                hint("Hours paid out, written off or corrected. For hours you already have when you start, add them on the contract's first day."),
+                hint("The balance itself is not shown yet; it comes in a later version."),
+            ].filter(e => e !== null)),
+    ].filter(e => e !== null);
+}
+const signed = (minutes) => (minutes > 0 ? "+" : "") + hoursText(minutes);
+const numberInput = (value) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", value });
+// Two choices; read .value.
+function choice(name, title, options, current) {
+    const inputs = options.map(([value]) => h("input", { type: "radio", name, value, checked: value === current }));
+    return {
+        element: h("fieldset", { class: "options" }, h("legend", {}, title), ...options.map(([, text], i) => h("label", { class: "check" }, inputs[i], text))),
+        get value() { return inputs.find(i => i.checked).value; },
+    };
+}
+function hoursFrom(input, what) {
+    const minutes = parseHours(input.value);
+    if (minutes === null)
+        throw new RuleError(input.value.trim() === "" ? `Give ${what}` : `"${input.value.trim()}" is not a number of hours (use 7.5, 7,5 or 7:30)`);
+    return minutes;
+}
+function numberFrom(input, what) {
+    const n = parseNumber(input.value);
+    if (n === null)
+        throw new RuleError(input.value.trim() === "" ? `Give ${what}` : `"${input.value.trim()}" is not a number`);
+    return n;
+}
+// Adds (c null) or changes a contract. Its figures are never suggested: they
+// differ from one contract to another.
+function contractSheet(c) {
+    const start = h("input", { type: "date", value: c?.start ?? "" });
+    const kind = choice("kind", "Kind", [["annual", "Annual working time: a total for the year"],
+        ["daily", "Regular working hours: the same on every working day"]], c?.kind ?? "annual");
+    const annual = numberInput(c?.kind === "annual" ? formatHours(c.annualMin) : "");
+    const percent = numberInput(c?.kind === "daily" ? String(c.percent) : "100");
+    const day = numberInput(c ? formatHours(c.dayLengthMin) : "");
+    const vacation = numberInput(c?.vacationDays ? String(c.vacationDays) : "");
+    const carry = h("input", { type: "checkbox", checked: c?.carry ?? true });
+    const annualField = field("Hours a year", annual);
+    const percentField = field("% of full time", percent);
+    const vacationField = field("Vacation, working days from 1 April to 31 March (optional)", vacation);
+    const showKind = () => {
+        const daily = kind.value === "daily";
+        annualField.hidden = daily;
+        percentField.hidden = vacationField.hidden = !daily;
+    };
+    kind.element.addEventListener("change", showKind);
+    showKind();
+    const actions = [{
+            text: c ? "Save" : "Add", kind: "primary",
+            run: () => {
+                const daily = kind.value === "daily";
+                if (!start.value)
+                    throw new RuleError("Choose the day the contract starts");
+                const period = {
+                    start: start.value, kind: daily ? "daily" : "annual",
+                    annualMin: daily ? 0 : hoursFrom(annual, "the hours a year"),
+                    percent: daily ? numberFrom(percent, "the percentage") : 100,
+                    dayLengthMin: hoursFrom(day, "the length of a full day"),
+                    vacationDays: daily && vacation.value.trim() !== "" ? numberFrom(vacation, "the vacation days") : 0,
+                    carry: carry.checked,
+                };
+                return save(d => saveContract(d, c?.id ?? null, period, t.nowLocal()));
+            },
+        }];
+    if (c)
+        actions.push({ text: "Delete contract", kind: "danger",
+            run: () => confirmSheet("Delete this contract?", `From ${withYear(c.start)}. Logged hours and days off stay.`, "Delete", () => save(d => removeContract(d, c.id))) });
+    sheet(c ? "Change contract" : "New contract", [
+        field("Starts", start), kind.element, annualField, percentField,
+        field("Length of a full day, hours", day), vacationField,
+        h("label", { class: "check" }, carry, "Carry the balance over to the next year and contract"),
+    ], actions);
+}
+function adjustmentSheet(a) {
+    const date = h("input", { type: "date", value: a?.workDate ?? t.dateOf(t.nowLocal()) });
+    const sign = choice("sign", "Balance", [["-", "Take hours off"], ["+", "Add hours"]], a && a.minutes > 0 ? "+" : "-");
+    const hours = numberInput(a ? formatHours(Math.abs(a.minutes)) : "");
+    const note = h("input", { type: "text", autocomplete: "off", maxlength: "200", value: a?.note ?? "" });
+    const actions = [{
+            text: a ? "Save" : "Add", kind: "primary",
+            run: () => {
+                const minutes = hoursFrom(hours, "the hours") * (sign.value === "+" ? 1 : -1);
+                return save(d => saveAdjustment(d, a?.id ?? null, date.value, minutes, note.value, t.nowLocal()));
+            },
+        }];
+    if (a)
+        actions.push({ text: "Delete adjustment", kind: "danger",
+            run: () => confirmSheet("Delete this adjustment?", `${withYear(a.workDate)}, ${signed(a.minutes)}. This cannot be undone.`, "Delete", () => save(d => removeAdjustment(d, a.id))) });
+    sheet(a ? "Change adjustment" : "New adjustment", [field("Date", date), sign.element, field("Hours", hours), field("Note, such as paid out (optional)", note)], actions);
+}
 // --- Projects --------------------------------------------------------------
 function projectsPage() {
     const active = pr.projectsWith(state.data, "active");
@@ -429,6 +620,8 @@ function backupPage() {
         h("header", {}, h("h1", {}, "Backup")),
         h("section", {}, h("p", {}, "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, state.lastBackupAt ? `Last backup: ${t.stampText(state.lastBackupAt)}` : "No backup saved yet."), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint("Choose Save to Files, then iCloud Drive or a folder of your own.")),
         h("section", {}, h("h2", {}, "Restore"), h("p", {}, "Replaces everything in the app with a backup file."), h("label", { class: "button wide" }, "Choose a backup file", file), state.snapshotAt && h("button", { class: "wide", onclick: () => confirmSheet("Undo the last restore?", `Brings back the hours that were replaced on ${t.stampText(state.snapshotAt)}. Anything logged since then is swapped out.`, "Undo restore", async () => { state = await db.undoRestore(); render(); }) }, "Undo the last restore")),
+        // The only thing about contracts in the app until there is one.
+        h("section", {}, h("h2", {}, "Contract"), hasDaysOff() ? null : h("p", {}, "Optional: with your working time contract, Logline also has a calendar for days off and counts the leave you have left."), h("button", { class: "wide", onclick: () => show("contract") }, hasDaysOff() ? "Contract" : "Set up a contract")),
         h("section", { class: "about" }, hint(`In the app: ${summary(state.data)}.`), storageSafe === null ? null : hint(storageSafe
             ? "The phone keeps this data even when it runs low on space."
             : "The phone may clear this data if it runs low on space, so keep backups."), hint(`Logline ${Version}. No account, and nothing is sent anywhere.`)),
@@ -480,11 +673,14 @@ async function restoreFrom(file) {
         }]);
 }
 // --- Page ------------------------------------------------------------------
-const Pages = [["today", "today", "Today"], ["reports", "reports", "Reports"],
+const Pages = [["today", "today", "Today"], ["reports", "reports", "Reports"], ["daysoff", "daysoff", "Days off"],
     ["projects", "projects", "Projects"], ["backup", "backup", "Backup"]];
+// The Days off tab is there once it is needed.
+const hasDaysOff = () => state.data.contracts.length + state.data.daysOff.length > 0;
 function show(next) {
     page = next;
     pastDay = null; // the Today tab leads back to today
+    offMonth = null;
     render();
     scrollTo(0, 0);
 }
@@ -498,11 +694,14 @@ function render() {
     if (isToday(date))
         pastDay = null;
     view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now))
-        : page === "reports" ? reportsPage(now) : page === "projects" ? projectsPage() : backupPage()));
+        : page === "reports" ? reportsPage(now)
+            : page === "daysoff" ? daysOffPage(now) : page === "projects" ? projectsPage()
+                : page === "contract" ? contractPage() : backupPage()));
     const tasks = document.getElementById("tasks");
     if (tasks)
         fitText(tasks);
-    tabs.replaceChildren(...Pages.map(([id, shape, text]) => h("button", { "aria-current": id === page ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
+    const tab = page !== "contract" ? page : hasDaysOff() ? "daysoff" : "backup";
+    tabs.replaceChildren(...Pages.filter(([id]) => id !== "daysoff" || hasDaysOff()).map(([id, shape, text]) => h("button", { "aria-current": id === tab ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
     const s = shown(now);
     drawn = drawnKey(s);
     drawnToday = s.date;

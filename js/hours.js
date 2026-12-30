@@ -16,6 +16,11 @@ export function parseHours(text) {
     const scale = 10 ** f.length;
     return Number(h) * 60 + Math.floor((Number(f) * 120 + scale) / (2 * scale));
 }
+// "50", "62.5" or "62,5"; null if the text is none of these.
+export function parseNumber(text) {
+    const s = text.trim();
+    return /^\d{1,5}([.,]\d{1,2})?$/.test(s) ? Number(s.replace(",", ".")) : null;
+}
 // Decimal hours with at most two decimals. Reads back to the same minutes.
 export function formatHours(minutes) {
     const hundredths = Math.floor((Math.abs(minutes) * 200 + 60) / 120);

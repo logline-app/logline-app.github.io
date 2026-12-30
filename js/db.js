@@ -1,6 +1,7 @@
 // IndexedDB storage. Every change is one transaction that reads the current
 // rows, applies a rule and writes the rows that differ, so a change is
 // either saved whole or not at all, and never based on stale data.
+import { EmptyData } from "./model.js";
 import { nowLocal } from "./time.js";
 const Name = "logline";
 // Step N takes the database from version N to N + 1. Never edit a step that
@@ -38,8 +39,16 @@ const Migrations = [
             snapshot.put({ ...rest, data: { ...data, intervals, days: [] } }, "last");
         };
     },
+    // 0.5.0: contracts and days off. The data kept for undoing a restore gets
+    // them when it is read (undoRestore): changing it here would undo what the
+    // step above does to it when both run at once.
+    db => {
+        db.createObjectStore("contracts", { keyPath: "id" });
+        db.createObjectStore("daysOff", { keyPath: "id" });
+        db.createObjectStore("adjustments", { keyPath: "id" });
+    },
 ];
-const Tables = ["intervals", "projects", "allocations", "days"];
+const Tables = Object.keys(EmptyData);
 const MetaKeys = ["lastBackupAt", "lastChangeAt", "snapshotAt"];
 const Stores = [...Tables, "meta", "snapshot"];
 let connection = null;
@@ -109,12 +118,7 @@ function readState(tx, then) {
     all.at(-1).onsuccess = () => guards.get(tx)(() => {
         const [lastBackupAt, lastChangeAt, snapshotAt] = meta.map(r => r.result ?? null);
         then({
-            data: {
-                intervals: rows[0].result,
-                projects: rows[1].result,
-                allocations: rows[2].result,
-                days: rows[3].result,
-            },
+            data: Object.fromEntries(Tables.map((t, i) => [t, rows[i].result])),
             lastBackupAt: lastBackupAt, lastChangeAt: lastChangeAt, snapshotAt: snapshotAt,
         });
     });
@@ -169,7 +173,7 @@ export const undoRestore = () => transact("readwrite", (tx, done) => readState(t
         const s = req.result;
         if (!s)
             throw new Error("There is nothing to undo");
-        const next = replace(tx, old, s.data, s.lastBackupAt);
+        const next = replace(tx, old, { ...EmptyData, ...s.data }, s.lastBackupAt);
         // Unlike a file, these hours may never have been backed up.
         const marked = { ...next, lastChangeAt: nowLocal() };
         writeState(tx, next, marked);

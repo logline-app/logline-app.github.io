@@ -33,8 +33,8 @@ export function dayToShow(rows, wanted, now) {
     return wanted !== null && wanted < current ? wanted : current;
 }
 // Suggested 'HH:mm' times for a new interval, for the user to set; "" if
-// there is nothing to suggest.
-export function suggestNew(rows, date, now) {
+// there is nothing to suggest. dayMin is the length of a day's work.
+export function suggestNew(rows, date, now, dayMin = 480) {
     const last = forDate(rows, date).at(-1);
     if (date === workDay(rows, now)) { // from the last end up to now
         return [last ? (last.end ? hhmm(last.end) : "") : "08:00",
@@ -43,12 +43,25 @@ export function suggestNew(rows, date, now) {
     // A past day: an hour after the last interval if it fits in the day.
     if (last?.end && dateOf(last.end) === date && hhmm(last.end) < "23:00")
         return [hhmm(last.end), hhmm(addSecs(last.end, 3600))];
-    return last ? ["", ""] : ["08:00", "16:00"];
+    return last ? ["", ""]
+        : ["08:00", hhmm(addSecs(at(date, "08:00"), Math.min(dayMin, 15 * 60) * 60))];
 }
 // Per interval never negative (clock set back).
 export const workedSeconds = (rows, now) => rows.reduce((sum, w) => sum + Math.max(0, secsBetween(w.start, w.end ?? now)), 0);
 // Whole minutes of the day's total, so that rounding never adds up.
 export const workedMinutes = (rows, now) => Math.floor(workedSeconds(rows, now) / 60);
+// The same for each date with intervals.
+export function workedByDate(rows, now) {
+    const byDate = new Map();
+    for (const w of rows) {
+        const day = byDate.get(w.workDate);
+        if (day)
+            day.push(w);
+        else
+            byDate.set(w.workDate, [w]);
+    }
+    return new Map([...byDate].map(([date, day]) => [date, workedMinutes(day, now)]));
+}
 // As shown, between whole minutes. 0 without an interval before.
 export const breakMinutes = (before, w) => before?.end ? Math.max(0, secsBetween(before.end.slice(0, 16) + ":00", w.start.slice(0, 16) + ":00") / 60) : 0;
 function checkNoOverlap(rows, id, start, end) {

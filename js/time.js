@@ -37,12 +37,24 @@ export function dateText(d) {
 }
 export const weekday = (d) => Days[new Date(ms(d + "T00:00:00")).getUTCDay()];
 export const dayMonth = (d) => `${Number(d.slice(8, 10))} ${Months[Number(d.slice(5, 7)) - 1]}`;
-export const monday = (d) => addDays(d, -((new Date(ms(d + "T00:00:00")).getUTCDay() + 6) % 7));
+// 1 = Monday ... 7 = Sunday
+export const isoWeekday = (d) => new Date(ms(d + "T00:00:00")).getUTCDay() || 7;
+export const monday = (d) => addDays(d, 1 - isoWeekday(d));
 // ISO 8601: a week belongs to the year its Thursday is in.
 export function isoWeek(d) {
     const thursday = addDays(monday(d), 3);
     const year = thursday.slice(0, 4);
     return { year: Number(year), week: Math.floor(daysBetween(`${year}-01-01`, thursday) / 7) + 1 };
+}
+// The week (Monday first), month or year that date is in.
+export function rangeOf(period, date) {
+    if (period === "week")
+        return { first: monday(date), last: addDays(monday(date), 6) };
+    if (period === "year")
+        return { first: `${date.slice(0, 4)}-01-01`, last: `${date.slice(0, 4)}-12-31` };
+    const first = `${date.slice(0, 7)}-01`;
+    const next = `${addDays(first, 31).slice(0, 7)}-01`;
+    return { first, last: addDays(next, -1) };
 }
 // "29 December 2026, 15:30"
 export const stampText = (t) => `${dayMonth(dateOf(t))} ${t.slice(0, 4)}, ${hhmm(t)}`;
