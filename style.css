@@ -48,6 +48,11 @@ h2 { font-size: 20px; line-height: 1.2; margin: 0; }
 p { margin: 8px 0; }
 section { margin-top: 28px; }
 header p { margin: 2px 0 0; color: var(--dim); }
+header.day { display: flex; align-items: center; gap: 8px; }
+header.day > div { flex: 1; min-width: 0; }
+.day .date { padding: 4px 0; min-height: 36px; text-align: left; }
+.arrow { flex: none; width: 48px; height: 48px; padding: 0; display: grid; place-items: center; }
+.arrow svg { width: 26px; height: 26px; fill: currentColor; }
 .hint { color: var(--dim); font-size: 15px; }
 .error { color: var(--danger); }
 
@@ -81,6 +86,7 @@ button.link { background: none; color: var(--accent); font-weight: 600; padding:
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
+.clock.past output { font-size: 48px; }
 .clock.running output { color: var(--rope); }
 .play {
   width: 116px;
@@ -191,7 +197,7 @@ dialog::backdrop { background: rgb(4 18 27 / .55); }
   background: var(--bg);
   font-size: 19px;
 }
-.field input[type=time] { display: flex; align-items: center; }
+.field input[type=time], .field input[type=date] { display: flex; align-items: center; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .pair > :only-child { grid-column: 1 / -1; }
 .choices { margin: 12px -20px 0; border-block: 1px solid var(--line); }

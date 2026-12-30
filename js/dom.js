@@ -17,6 +17,8 @@ const Shapes = {
     play: "M7 4.5v15l13-7.5z",
     pause: "M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z",
     attention: "M12 3 1.8 20.5h20.4zM11 9.5h2v5.5h-2zm0 7h2v2h-2z",
+    previous: "M15.500 4 17.300 5.800 11.100 12l6.200 6.200-1.800 1.800-8-8z",
+    next: "M8.500 4 6.700 5.800 12.900 12l-6.200 6.200 1.800 1.800 8-8z",
     today: "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 2.2a7.3 7.3 0 1 1 0 14.6 7.3 7.3 0 0 1 0-14.6zM11 7v5.6l4 2.4 1.1-1.8-3-1.8V7z",
     projects: "M3 5h4v4H3zm6.5 1h11.5v2H9.5zM3 10h4v4H3zm6.5 1h11.5v2H9.5zM3 15h4v4H3zm6.5 1h11.5v2H9.5z",
     backup: "M12 2.5 6.5 8l1.5 1.5 2.9-2.9V15h2.2V6.6L16 9.5 17.500 8zM4 12v9h16v-9h-2.200v6.800H6.200V12z",
@@ -66,7 +68,8 @@ export function sheet(title, body, actions) {
     // the focus, unless a field asks for it.
     const wantsFocus = body.some(c => c instanceof Element && c.querySelector("[autofocus]"));
     const heading = h("h2", wantsFocus ? {} : { tabindex: "-1", autofocus: true }, title);
-    const form = h("form", {}, heading, ...body, error, h("div", { class: "actions" }, ...buttons));
+    // The checks and their messages are the app's own, not the browser's.
+    const form = h("form", { novalidate: true }, heading, ...body, error, h("div", { class: "actions" }, ...buttons));
     form.addEventListener("submit", e => {
         e.preventDefault();
         void act(actions[0]);

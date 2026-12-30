@@ -13,6 +13,7 @@ const tabs = document.getElementById("tabs");
 const notices = document.getElementById("notices");
 let state;
 let page = "today";
+let pastDay = null; // open on the Today page instead of today
 let errorText = "";
 let errorTimer;
 let applyUpdate = null;
@@ -50,6 +51,9 @@ const clock = (secs) => {
     const two = (n) => String(n).padStart(2, "0");
     return `${Math.floor(secs / 3600)}:${two(Math.floor(secs / 60) % 60)}:${two(secs % 60)}`;
 };
+// With the year if it is not this one.
+const dayText = (d) => t.dateText(d) + (d.slice(0, 4) === t.nowLocal().slice(0, 4) ? "" : ` ${d.slice(0, 4)}`);
+const isToday = (d) => d === iv.workDay(state.data.intervals, t.nowLocal());
 // "12:30", or "01:00 +1" on a later day than date.
 function timeText(time, date) {
     const days = t.daysBetween(date, t.dateOf(time));
@@ -61,10 +65,48 @@ function shown(now) {
     const today = iv.forDate(rows, date);
     return { date, today, stale: iv.staleInterval(rows, now), worked: iv.workedMinutes(today, now) };
 }
+function openDay(date) {
+    pastDay = isToday(date) ? null : date;
+    render();
+    scrollTo(0, 0);
+}
+// The title, the date (tap to choose another) and the arrows.
+function dayHeader(date, current) {
+    const ago = t.daysBetween(date, current);
+    const arrow = (shape, label, days) => h("button", { class: "arrow", label, disabled: days > ago, onclick: () => openDay(t.addDays(date, days)) }, icon(shape));
+    return h("header", { class: "day" }, h("div", {}, h("h1", {}, ago === 0 ? "Today" : ago === 1 ? "Yesterday" : `${ago} days ago`), h("button", { class: "link date", label: `${dayText(date)}. Choose a day`, onclick: () => daySheet(date) }, dayText(date))), arrow("previous", "Previous day", -1), arrow("next", "Next day", 1));
+}
+function daySheet(date) {
+    const current = iv.workDay(state.data.intervals, t.nowLocal());
+    const input = h("input", { type: "date", value: date, max: current });
+    sheet("Choose a day", [field("Date", input)], [{
+            text: "Open", kind: "primary",
+            run: () => {
+                if (!t.isLocalDate(input.value))
+                    throw new RuleError("Choose a date");
+                if (input.value > current)
+                    throw new RuleError("Days after today cannot be opened");
+                openDay(input.value);
+            },
+        }]);
+}
+function pastDayPage(date, now) {
+    const rows = iv.forDate(state.data.intervals, date);
+    const stale = iv.staleInterval(state.data.intervals, now);
+    const worked = iv.workedMinutes(rows, now);
+    return [
+        dayHeader(date, iv.workDay(state.data.intervals, now)),
+        h("section", { class: "clock past" }, h("output", {}, `${formatHours(worked)} h`), h("p", {}, rows.some(w => w.end === null) ? "Still counting: Pause was forgotten" : "Worked")),
+        // Until it has an end, nothing can be added after it.
+        stale && stale.workDate <= date ? h("section", {}, hint(`Pause was forgotten on ${dayText(stale.workDate)}.`), h("button", { class: "primary wide", onclick: () => intervalSheet(stale) }, "Set the missing end time")) : null,
+        section("Intervals", ["Add", () => addSheet(date)], timeline(rows, date)),
+        section("Projects", ["Add", () => tagSheet(date)], projectHours(date, worked)),
+    ].filter(e => e !== null);
+}
 function todayPage(now) {
     const { date, today, stale, worked } = shown(now);
     const isRunning = today.some(w => w.end === null);
-    const status = stale ? `Still running from ${t.dateText(stale.workDate)}`
+    const status = stale ? `Still running from ${dayText(stale.workDate)}`
         : isRunning ? "Logging" : today.length ? "Paused" : "Not started";
     const [shape, label] = stale ? ["attention", "Set the missing end time"]
         : isRunning ? ["pause", "Pause"] : ["play", "Play"];
@@ -75,9 +117,9 @@ function todayPage(now) {
             void tap(() => save(d => (isRunning ? iv.pause : iv.play)(d, t.nowLocal())));
     };
     return [
-        h("header", {}, h("h1", {}, "Today"), h("p", {}, t.dateText(date))),
+        dayHeader(date, date),
         h("section", { class: "clock" + (isRunning ? " running" : "") }, h("output", { id: "clock" }, clock(iv.workedSeconds(today, now))), h("button", { class: "play", label, onclick: press }, icon(shape)), h("p", { id: "status" }, status), stale ? h("p", { class: "hint" }, "Pause was forgotten. Tap the button to set when that work ended.") : null),
-        section("Intervals", ["Add", () => addSheet(date, now)], timeline(today, date)),
+        section("Intervals", ["Add", () => addSheet(date)], timeline(today, date)),
         section("Projects", ["Add", () => tagSheet(date)], projectHours(date, worked)),
     ];
 }
@@ -87,7 +129,7 @@ function section(title, action, body) {
 const hint = (text) => h("p", { class: "hint" }, text);
 function timeline(today, date) {
     if (today.length === 0)
-        return [hint("Nothing logged yet. Tap play when you start working.")];
+        return [hint(isToday(date) ? "Nothing logged yet. Tap play when you start working." : "Nothing logged on this day.")];
     const rows = [];
     today.forEach((w, i) => {
         const before = today[i - 1]?.end;
@@ -155,25 +197,22 @@ function intervalSheet(w) {
     from.addEventListener("input", showLength);
     to?.addEventListener("input", showLength);
     showLength();
-    sheet(forgotten ? `Work on ${t.dateText(w.workDate)}` : "Edit interval", [h("div", { class: "pair" }, field("Start", from), to && field("End", to)), length], [
+    sheet(forgotten ? `Work on ${dayText(w.workDate)}` : "Edit interval", [h("div", { class: "pair" }, field("Start", from), to && field("End", to)), length], [
         { text: "Save", kind: "primary",
             run: () => {
                 const [start, end] = range();
                 return save(d => iv.setRange(d, w.id, start, end, t.nowLocal()));
             } },
         { text: "Delete interval", kind: "danger",
-            run: () => confirmSheet("Delete this interval?", `${t.dateText(w.workDate)}, ${t.hhmm(w.start)} – ${w.end ? t.hhmm(w.end) : "now"}. This cannot be undone.`, "Delete", () => save(d => iv.remove(d, w.id))) },
+            run: () => confirmSheet("Delete this interval?", `${dayText(w.workDate)}, ${t.hhmm(w.start)} – ${w.end ? t.hhmm(w.end) : "now"}. This cannot be undone.`, "Delete", () => save(d => iv.remove(d, w.id))) },
     ]);
 }
 function confirmSheet(title, text, button, run) {
     sheet(title, [h("p", {}, text)], [{ text: button, kind: "danger", run }]);
 }
-function addSheet(date, now) {
-    // Suggested: from the last end, or 08:00, up to now; for the user to set.
-    const last = iv.forDate(state.data.intervals, date).at(-1);
-    const from = timeInput(last ? (last.end ? t.hhmm(last.end) : "") : "08:00");
-    const to = timeInput(last && !last.end ? t.hhmm(last.start) : t.hhmm(now));
-    sheet("Add interval", [h("div", { class: "pair" }, field("Start", from), field("End", to))], [
+function addSheet(date) {
+    const [from, to] = iv.suggestNew(state.data.intervals, date, t.nowLocal()).map(timeInput);
+    sheet("Add interval", [isToday(date) ? null : h("p", {}, dayText(date)), h("div", { class: "pair" }, field("Start", from), field("End", to))], [
         { text: "Add", kind: "primary",
             run: () => {
                 const [a, b] = [picked(from), picked(to)];
@@ -198,7 +237,7 @@ function tagSheet(date) {
             void tap(() => save(d => pr.tagProject(d, date, p.id, t.nowLocal())));
         },
     }, swatch(p.color), h("span", { class: "name" }, p.name), p.code && h("span", { class: "value" }, p.code))));
-    sheet("Add a project to today", [list], [{
+    sheet(isToday(date) ? "Add a project to today" : `Add a project to ${dayText(date)}`, [list], [{
             text: "New project",
             run: () => projectSheet(null, name => save(d => pr.tagProject(d, date, d.projects.find(x => x.name === name).id, t.nowLocal()))),
         }]);
@@ -206,7 +245,7 @@ function tagSheet(date) {
 function hoursSheet(date, project, minutes) {
     const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", autofocus: true,
         placeholder: formatHours(minutes) });
-    sheet(project.name, [field("Hours today, as 7.5 or 7,5", input)], [
+    sheet(project.name, [field(`Hours ${isToday(date) ? "today" : `on ${dayText(date)}`}, as 7.5 or 7,5`, input)], [
         { text: "Save", kind: "primary",
             run: () => {
                 if (input.value.trim() === "")
@@ -219,7 +258,7 @@ function hoursSheet(date, project, minutes) {
                     return pr.setHours(d, date, project.id, wanted, iv.workedMinutes(iv.forDate(d.intervals, date), now), now);
                 });
             } },
-        { text: "Remove from today", kind: "danger",
+        { text: isToday(date) ? "Remove from today" : "Remove from this day", kind: "danger",
             run: () => save(d => pr.untagProject(d, date, project.id)) },
     ]);
 }
@@ -324,15 +363,23 @@ async function restoreFrom(file) {
 const Pages = [["today", "today", "Today"], ["projects", "projects", "Projects"], ["backup", "backup", "Backup"]];
 function show(next) {
     page = next;
+    pastDay = null; // the Today tab leads back to today
     render();
     scrollTo(0, 0);
 }
 let drawn = "";
+let drawnToday = "";
 function render() {
     const now = t.nowLocal();
-    view.replaceChildren(...(page === "today" ? todayPage(now) : page === "projects" ? projectsPage() : backupPage()));
+    // Also when the past day has become the one being worked on.
+    const date = iv.dayToShow(state.data.intervals, pastDay, now);
+    if (isToday(date))
+        pastDay = null;
+    view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now)) : page === "projects" ? projectsPage() : backupPage()));
     tabs.replaceChildren(...Pages.map(([id, shape, text]) => h("button", { "aria-current": id === page ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
-    drawn = drawnKey(shown(now));
+    const s = shown(now);
+    drawn = drawnKey(s);
+    drawnToday = s.date;
     renderNotices();
 }
 function renderNotices() {
@@ -352,7 +399,7 @@ function tick() {
     const s = shown(now);
     if (drawnKey(s) !== drawn)
         render();
-    else
+    else if (!pastDay)
         document.getElementById("clock").textContent = clock(iv.workedSeconds(s.today, now));
 }
 // In step with the phone's clock, so that the seconds change when they should.
@@ -416,7 +463,12 @@ async function start() {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden)
             return;
-        db.load().then(s => { state = s; render(); }, (e) => showError(message(e)));
+        db.load().then(s => {
+            state = s;
+            if (!isToday(drawnToday))
+                pastDay = null; // left open since an earlier day: start from today
+            render();
+        }, (e) => showError(message(e)));
     });
     // Safari grants this to home screen apps without asking. No guarantee.
     if (navigator.storage?.persist) {

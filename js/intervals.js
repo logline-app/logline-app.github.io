@@ -3,7 +3,7 @@
 // minute between two intervals of the same date is not a break: Play resumes
 // the paused interval, and an edit that leaves such a gap merges the two.
 import { newId, RuleError } from "./model.js";
-import { addDays, addSecs, at, dateOf, secsBetween } from "./time.js";
+import { addDays, addSecs, at, dateOf, hhmm, secsBetween } from "./time.js";
 const MinBreakSecs = 60;
 const MaxSecs = 24 * 3600;
 // A running interval keeps yesterday on the page until this hour.
@@ -22,6 +22,25 @@ export function workDay(rows, now) {
 export function staleInterval(rows, now) {
     const r = running(rows);
     return r && r.workDate < workDay(rows, now) ? r : undefined;
+}
+// The day to show: the wanted past day, or the day being worked on. Later
+// days cannot be opened.
+export function dayToShow(rows, wanted, now) {
+    const current = workDay(rows, now);
+    return wanted !== null && wanted < current ? wanted : current;
+}
+// Suggested 'HH:mm' times for a new interval, for the user to set; "" if
+// there is nothing to suggest.
+export function suggestNew(rows, date, now) {
+    const last = forDate(rows, date).at(-1);
+    if (date === workDay(rows, now)) { // from the last end up to now
+        return [last ? (last.end ? hhmm(last.end) : "") : "08:00",
+            hhmm(last && !last.end ? last.start : now)];
+    }
+    // A past day: an hour after the last interval if it fits in the day.
+    if (last?.end && dateOf(last.end) === date && hhmm(last.end) < "23:00")
+        return [hhmm(last.end), hhmm(addSecs(last.end, 3600))];
+    return last ? ["", ""] : ["08:00", "16:00"];
 }
 // Per interval never negative (clock set back).
 export const workedSeconds = (rows, now) => rows.reduce((sum, w) => sum + Math.max(0, secsBetween(w.start, w.end ?? now)), 0);
