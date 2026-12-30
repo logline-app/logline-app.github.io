@@ -50,7 +50,22 @@ export function suggestNew(rows, date, now, dayMin = 480) {
 export const workedSeconds = (rows, now) => rows.reduce((sum, w) => sum + Math.max(0, secsBetween(w.start, w.end ?? now)), 0);
 // Whole minutes of the day's total, so that rounding never adds up.
 export const workedMinutes = (rows, now) => Math.floor(workedSeconds(rows, now) / 60);
-// The same for each date with intervals.
+// When the day's work reaches dayMin, counting only the breaks taken; a guess
+// until it has. After a pause, or before the first interval, as if work went
+// on now. A port of the done-at of buildTimeline (src/core).
+export function doneAt(rows, now, dayMin) {
+    let need = dayMin * 60;
+    for (const w of rows) {
+        const secs = Math.max(0, secsBetween(w.start, w.end ?? now));
+        if (secs >= need)
+            return { time: addSecs(w.start, need), reached: true };
+        need -= secs;
+    }
+    // Pause rounds up, so the end can be ahead.
+    const end = rows.at(-1)?.end;
+    return { time: addSecs(end && end > now ? end : now, need), reached: false };
+}
+// workedMinutes() of each date with intervals.
 export function workedByDate(rows, now) {
     const byDate = new Map();
     for (const w of rows) {

@@ -4,10 +4,12 @@ import * as days from "./days.js";
 import * as off from "./daysoff.js";
 import * as db from "./db.js";
 import { field, h, icon, message, sheet, swatch } from "./dom.js";
-import { formatHours, parseHours, parseNumber } from "./hours.js";
+import * as fig from "./figures.js";
+import { daysNumber, daysText, formatHours, hoursText, parseHours, parseNumber, signedHours } from "./hours.js";
 import { installPage } from "./install.js";
 import * as iv from "./intervals.js";
 import { RuleError } from "./model.js";
+import * as mh from "./myhour.js";
 import * as pr from "./projects.js";
 import * as rp from "./reports.js";
 import * as t from "./time.js";
@@ -23,6 +25,7 @@ let reportDate = null; // in the period shown; null: the current one
 let offMonth = null; // a date in the month of the Days off page; null: this one
 let offKind = "vacation"; // what a tap there marks
 let offHalf = false;
+let barShown = 0; // year, month or week
 let errorText = "";
 let errorTimer;
 let applyUpdate = null;
@@ -119,7 +122,7 @@ function pastDayPage(date, now) {
     const worked = iv.workedMinutes(rows, now);
     return [
         dayHeader(date, iv.workDay(state.data.intervals, now)),
-        h("section", { class: "clock past" }, h("output", {}, `${formatHours(worked)} h`), h("p", {}, rows.some(w => w.end === null) ? "Still counting: Pause was forgotten" : "Worked")),
+        h("section", { class: "clock past" }, h("output", {}, `${formatHours(worked)} h`), h("p", {}, rows.some(w => w.end === null) ? "Still counting: Pause was forgotten" : "Worked"), myHourHint(date)),
         // Until it has an end, nothing can be added after it.
         stale && stale.workDate <= date ? h("section", {}, hint(`Pause was forgotten on ${dayText(stale.workDate)}.`), h("button", { class: "primary wide", onclick: () => intervalSheet(stale) }, "Set the missing end time")) : null,
         section("Intervals", ["Add", () => addSheet(date)], timeline(rows, date)),
@@ -142,11 +145,83 @@ function todayPage(now) {
     };
     return [
         dayHeader(date, date),
-        h("section", { class: "clock" + (isRunning ? " running" : "") }, h("output", { id: "clock" }, clock(iv.workedSeconds(today, now))), h("button", { class: "play", label, onclick: press }, icon(shape)), h("p", { id: "status" }, status), stale ? h("p", { class: "hint" }, "Pause was forgotten. Tap the button to set when that work ended.") : null),
+        h("section", { class: "clock" + (isRunning ? " running" : "") }, h("output", { id: "clock" }, clock(iv.workedSeconds(today, now))), h("button", { class: "play", label, onclick: press }, icon(shape)), h("p", { id: "status" }, status), doneAtText(now) ? h("p", { class: "hint", id: "done-at" }, doneAtText(now)) : null, myHourHint(date), stale ? h("p", { class: "hint" }, "Pause was forgotten. Tap the button to set when that work ended.") : null),
+        progressBar(now),
         section("Intervals", ["Add", () => addSheet(date)], timeline(today, date)),
         section("Tasks", null, [tasksField(date)]),
         section("Projects", ["Add", () => tagSheet(date)], projectHours(date, worked)),
-    ];
+        mh.hasMyHour(state.data, date) ? section("MyHour", null, [myHourRow(date)]) : null,
+    ].filter(e => e !== null);
+}
+// It is not in the clock, as project hours are tagged against that.
+function myHourHint(date) {
+    const minutes = mh.myHourOn(state.data, date);
+    return minutes > 0 ? hint(`+ ${minutes} min MyHour`) : null;
+}
+// This week's.
+function myHourRow(today) {
+    const m = mh.myHourOf(state.data, today);
+    return h("ul", { class: "card" }, h("li", {}, h("button", { class: "row entry", disabled: !m && !mh.isOpen(today), onclick: () => myHourSheet(today) }, h("span", { class: "title" }, mh.myHourText(state.data, today)), m?.note && h("span", { class: "hint" }, m.note))));
+}
+function myHourSheet(today) {
+    const m = mh.myHourOf(state.data, today);
+    const select = (options, value) => {
+        const el = h("select", {}, ...options.map(([v, text]) => h("option", { value: v }, text)));
+        el.value = value;
+        return el;
+    };
+    const days = mh.myHourDays(today);
+    const day = select(days.map(d => [d.date, d.text]), m?.workDate ?? today);
+    const lengths = new Set([m?.minutes ?? 60, ...Array.from({ length: 12 }, (_, i) => 60 - 5 * i)]);
+    const length = select([...lengths].sort((a, b) => b - a).map(n => [String(n), `${n} min`]), String(m?.minutes ?? 60));
+    const note = h("input", { type: "text", autocomplete: "off", maxlength: "200", value: m?.note ?? "" });
+    const actions = [{
+            text: m ? "Save" : "Log", kind: "primary",
+            run: () => save(d => {
+                const now = t.nowLocal();
+                return mh.saveMyHour(d, day.value, Number(length.value), note.value, iv.workDay(d.intervals, now), now);
+            }),
+        }];
+    if (m)
+        actions.push({ text: "Remove MyHour", kind: "danger",
+            run: () => confirmSheet("Remove this week's MyHour?", mh.isOpen(today) ? `${mh.myHourText(state.data, today)}.`
+                : `${mh.myHourText(state.data, today)}. It cannot be logged again this week.`, "Remove", () => save(d => mh.removeMyHour(d, m.id))) });
+    sheet("MyHour", [field("Day", day), field("Length", length), field("What you did (optional)", note)], actions);
+}
+// "" without a contract today, or while a Pause is forgotten.
+function doneAtText(now) {
+    const { date, today, stale } = shown(now);
+    const contracts = new Contracts(state.data.contracts);
+    if (stale || !contracts.at(date))
+        return "";
+    const { time, reached } = iv.doneAt(today, now, Math.max(0, contracts.dayLengthMin(date) - mh.myHourOn(state.data, date)));
+    const text = t.timeText(time, date);
+    return reached ? `Full day reached at ${text}`
+        : `Done at ${text}` + (today.length === 0 ? " if you start now" : iv.running(today) ? "" : " if you continue now");
+}
+// One bar at a time; a tap shows the next. null without a contract.
+function progressBar(now) {
+    const bars = fig.progressBars(state.data, now);
+    const bar = bars[barShown];
+    if (!bar)
+        return null;
+    const piece = (kind, from, to) => {
+        const el = h("i", { class: kind });
+        el.style.left = `${from * 100}%`;
+        el.style.width = `${(to - from) * 100}%`;
+        return el;
+    };
+    const { done, expected } = bar;
+    const next = (barShown + 1) % bars.length;
+    const el = h("button", {
+        class: "bar", label: `${bar.title}: ${[bar.value, bar.left, bar.right].filter(Boolean).join(", ")}. Show the ${bars[next].kind}`,
+        onclick: () => {
+            barShown = next;
+            el.replaceWith(progressBar(t.nowLocal()) ?? "");
+            document.querySelector(".bar")?.focus();
+        },
+    }, h("span", { class: "ends" }, h("b", {}, bar.title), h("span", {}, bar.value)), h("span", { class: "track" }, piece("done", 0, expected === null ? done : Math.min(done, expected)), expected !== null && piece(done > expected ? "over" : "under", Math.min(done, expected), Math.max(done, expected)), expected !== null && piece("mark", expected, expected)), h("span", { class: "ends hint" }, h("span", {}, bar.left), h("span", { class: bar.tone }, bar.right)), h("span", { class: "dots" }, ...bars.map((_, i) => h("i", { class: i === barShown ? "on" : "" }))));
+    return el;
 }
 function section(title, action, body) {
     return h("section", {}, h("div", { class: "heading" }, h("h2", {}, title), action && h("button", { class: "link", label: `${action[0]}: ${title}`, onclick: action[1] }, action[0])), ...body);
@@ -310,17 +385,12 @@ function hoursSheet(date, project, minutes) {
 }
 // --- Reports ---------------------------------------------------------------
 const Dot = " · ";
-const hoursText = (minutes) => `${formatHours(minutes)} h`;
-const daysNumber = (days) => rp.daysText(Math.round(days * 10) / 10);
-const daysText = (days) => {
-    const text = daysNumber(days);
-    return `${text} ${text === "1" ? "day" : "days"}`;
-};
 function reportsPage(now) {
     const today = iv.workDay(state.data.intervals, now);
     const date = reportDate ?? today;
     const range = t.rangeOf(period, date);
     const report = rp.buildReport(state.data, range, now);
+    const target = fig.reportTarget(state.data, period, date, now);
     const open = (next, d) => {
         const r = t.rangeOf(next, d);
         period = next;
@@ -329,20 +399,28 @@ function reportsPage(now) {
     };
     const arrow = (shape, label, forward) => h("button", { class: "arrow", label, disabled: forward && range.last >= today,
         onclick: () => open(period, rp.step(period, date, forward)) }, icon(shape));
-    const short = (d) => t.dayMonth(d).replace(/ (...).*/, " $1");
     const name = rp.periodText(period, date);
     const has = report.days.length > 0;
     return [
         h("header", {}, h("h1", {}, "Reports")),
+        balanceLine(now),
         h("div", { class: "periods" }, ...["week", "month", "year"].map(p => 
         // From a past period to the one its first day is in.
         h("button", { "aria-pressed": String(p === period), onclick: () => open(p, reportDate ? range.first : today) }, p[0].toUpperCase() + p.slice(1)))),
-        h("div", { class: "period" }, arrow("previous", `Previous ${period}`, false), h("div", {}, h("h2", {}, name), period === "week" && hint(`${short(range.first)} – ${short(range.last)} ${range.last.slice(0, 4)}`)), arrow("next", `Next ${period}`, true)),
-        h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null),
+        h("div", { class: "period" }, arrow("previous", `Previous ${period}`, false), h("div", {}, h("h2", {}, name), period === "week" && hint(`${t.shortDate(range.first)} – ${t.shortDate(range.last)} ${range.last.slice(0, 4)}`)), arrow("next", `Next ${period}`, true)),
+        h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null, report.myHourMinutes > 0 ? hint(myHourPlus(report.myHourMinutes)) : null, ...(target ? [hint(target.text), h("p", { class: fig.toneOf(target.differenceMin) }, differenceText(target))] : [])),
         has ? section("Projects", null, projectTotals(report)) : hint(`Nothing logged in this ${period}.`),
-        has ? section(period === "year" ? "Months" : "Days", null, [period === "year" ? monthList(report, m => { open("month", m); scrollTo(0, 0); }) : dayList(report)]) : null,
-        has ? h("button", { class: "wide", onclick: () => csvSheet(report, name, rp.periodName(period, date)) }, "Save as CSV") : null,
+        has ? section(period === "year" ? "Months" : "Days", null, period !== "year" ? [dayList(report)] : [
+            monthList(report, now, m => { open("month", m); scrollTo(0, 0); }),
+            ...(target?.annual ? [hint("Months are compared with their working days, the year with the contract's total, which leaves room for vacation.")] : []),
+        ]) : null,
+        has ? h("button", { class: "wide", onclick: () => csvSheet(report, target, name, rp.periodName(period, date)) }, "Save as CSV") : null,
     ].filter(e => e !== null);
+}
+const myHourPlus = (minutes) => (minutes > 0 ? `+ ${hoursText(minutes)} MyHour` : "");
+function differenceText({ differenceMin: d, soFar }) {
+    const by = soFar ? " by today" : "";
+    return d === 0 ? `On target${by}` : `${hoursText(Math.abs(d))} ${d > 0 ? "over" : "under"}${by || " the target"}`;
 }
 function projectTotals(report) {
     const row = (color, name, minutes, days, archived) => h("li", { class: "total" }, swatch(color), h("div", {}, h("span", { class: "name" }, name), hint(`${daysText(days)}${archived ? `${Dot}archived` : ""}`)), h("div", { class: "value" }, h("b", {}, hoursText(minutes)), report.workedMinutes > 0 ? hint(`${rp.percentText(minutes, report.workedMinutes)} %`) : null));
@@ -363,19 +441,24 @@ function dayList(report) {
         const times = d.start && `${t.timeText(d.start, d.date)} – ${d.end ? t.timeText(d.end, d.date) : "running"}`;
         const remote = d.remoteMinutes === 0 ? ""
             : d.remoteMinutes < d.workedMinutes ? `Remote ${hoursText(d.remoteMinutes)}` : "Remote";
-        return entry(t.dateText(d.date), d.start ? hoursText(d.workedMinutes) : "", [[times, remote].filter(Boolean).join(Dot), projectsText(d.projects)], d.tasks, () => { page = "today"; openDay(d.date); });
+        return entry(t.dateText(d.date), d.start ? hoursText(d.workedMinutes) : "", [[times, remote, myHourPlus(d.myHourMinutes)].filter(Boolean).join(Dot), projectsText(d.projects)], d.tasks, () => { page = "today"; openDay(d.date); });
     }));
 }
-function monthList(report, open) {
+function monthList(report, now, open) {
+    const against = (month) => {
+        const target = fig.reportTarget(state.data, "month", month, now);
+        return target ? `Target ${hoursText(target.targetMin)}${Dot}${signedHours(target.differenceMin)}${target.soFar ? " by today" : ""}` : "";
+    };
     return h("ul", { class: "card" }, ...[...report.months].reverse().map(m => entry(rp.periodText("month", m.first).split(" ")[0], hoursText(m.workedMinutes), [`Worked on ${daysText(m.daysWorked)}${m.remoteMinutes > 0 ? `${Dot}Remote ${daysText(m.remoteDays)}` : ""}`,
+        myHourPlus(m.myHourMinutes), against(m.first),
         projectsText(m.projects)], "", () => open(m.first))));
 }
 function entry(title, value, lines, tasks, onclick) {
     return h("li", {}, h("button", { class: "row entry", onclick }, h("span", { class: "title" }, h("span", {}, title), h("span", { class: "value" }, value)), ...lines.filter(Boolean).map(l => h("span", { class: "hint" }, l)), tasks && h("span", { class: "hint tasks" }, tasks)));
 }
-function csvSheet(report, name, fileName) {
+function csvSheet(report, target, name, fileName) {
     const comma = h("input", { type: "checkbox", checked: true });
-    const file = (what, text) => () => shareFile(new File([text(report, comma.checked ? "," : ".")], `logline-${what}-${fileName}.csv`, { type: "text/csv" }));
+    const file = (what, text) => () => shareFile(new File([text(report, comma.checked ? "," : ".", target)], `logline-${what}-${fileName}.csv`, { type: "text/csv" }));
     sheet("Save as CSV", [
         h("p", {}, `${name}, for a spreadsheet: every day with its times, project hours and tasks, or the totals of each project.`),
         h("label", { class: "check" }, comma, "Decimal comma (7,5)"),
@@ -383,6 +466,34 @@ function csvSheet(report, name, fileName) {
         { text: "Days", kind: "primary", run: file("days", rp.daysCsv) },
         { text: "Projects", kind: "primary", run: file("projects", rp.projectsCsv) },
     ]);
+}
+// --- Balance ---------------------------------------------------------------
+// At the top of Reports, whatever period is shown. null without a contract.
+function balanceLine(now) {
+    const b = fig.balance(state.data, now);
+    return b && h("ul", { class: "card balance" }, entry("Balance", b.totalMin === null ? "" : signedHours(b.totalMin), [b.totalMin === null ? "Not carried over. Tap for the years" : b.detail], "", () => show("balance")));
+}
+function balancePage(now) {
+    const b = fig.balance(state.data, now);
+    const annual = new Contracts(state.data.contracts).at(iv.workDay(state.data.intervals, now))?.kind === "annual";
+    return [
+        h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show("reports") }, icon("previous")), h("div", {}, h("h1", {}, "Balance"))),
+        b?.totalMin == null
+            ? hint(b ? "The current contract does not carry its balance over." : "No contract yet.")
+            : h("section", { class: "clock past" }, h("output", {}, signedHours(b.totalMin)), h("p", {}, b.detail), hint("Flex is hours done against the working days so far."
+                + (annual ? " Leave still unused at the end of the year is added to the balance." : ""))),
+        gapHint(b),
+        b && section("Years", null, [h("ul", { class: "card" }, ...b.rows.map(r => h("li", { class: "year" }, h("p", { class: "ends" }, h("span", {}, r.title + (r.current ? ", so far" : "")), h("b", { class: fig.toneOf(r.minutes) }, signedHours(r.minutes))), hint(r.hours), r.detail && hint(r.detail), h("p", {}, r.cumulative))))]),
+        h("button", { class: "wide", onclick: () => show("contract") }, "Contract and adjustments"),
+    ].filter(e => e !== null);
+}
+// Logline was taken into use later than the contract began.
+function gapHint(b) {
+    if (!b?.gap)
+        return null;
+    const { first, last } = b.gap;
+    return h("p", { class: "note" }, `Nothing is logged from ${withYear(first)} to ${withYear(last)}, so the working days between count as not worked. `
+        + `If you started using Logline later, set the contract to start on ${withYear(t.addDays(last, 1))}, and add the balance you had then as an adjustment on that day.`);
 }
 // --- Days off --------------------------------------------------------------
 const Kinds = [["vacation", "Vacation"], ["sick", "Sick"], ["other", "Other"]];
@@ -447,6 +558,10 @@ function monthFigures(month, today) {
             + `${Dot}${s.workingDays} working days${s.daysOff > 0 ? `, ${daysNumber(s.daysOff)} off` : ""}`),
         h("p", {}, `${month.slice(0, 4)}: ${year.join(Dot) || "no days off"}`),
     ];
+    // The finish date is the year bar's, so for this year only.
+    const bar = fig.progressBars(state.data, t.nowLocal())[0];
+    if (bar && bar.expected === null && month.slice(0, 4) === today.slice(0, 4))
+        figures.push(h("p", {}, `${bar.left}${bar.right ? `${Dot}${bar.right}` : ""}`));
     if (s.leave) {
         const { left, allowance, leaveYear } = s.leave;
         figures.push(h("p", { class: Math.round(left * 10) < 0 ? "error" : "" }, allowance === null
@@ -461,10 +576,12 @@ const contractText = (c) => [
         : `Regular working hours, ${c.percent} % of full time`,
     `full day ${hoursText(c.dayLengthMin)}`,
     c.vacationDays > 0 && `${daysText(c.vacationDays)} of vacation`,
+    c.myHour && "MyHour",
     !c.carry && "balance not carried over",
 ].filter(Boolean).join(Dot);
 const withYear = (d) => `${t.dayMonth(d)} ${d.slice(0, 4)}`;
-function contractPage() {
+function contractPage(now) {
+    const today = iv.workDay(state.data.intervals, now);
     const contracts = new Contracts(state.data.contracts);
     const periods = [...state.data.contracts].sort((a, b) => (a.start < b.start ? 1 : -1));
     const adjustments = [...state.data.adjustments].sort((a, b) => (a.workDate < b.workDate ? 1 : -1));
@@ -472,17 +589,16 @@ function contractPage() {
         h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show(hasDaysOff() ? "daysoff" : "backup") }, icon("previous")), h("div", {}, h("h1", {}, "Contract"))),
         section("Contracts", ["Add", () => contractSheet(null)], [
             periods.length ? h("ul", { class: "card" }, ...periods.map(c => entry(`From ${withYear(c.start)}`, "", [contractText(c)], "", () => contractSheet(c)))) : hint("No contract yet."),
+            gapHint(fig.balance(state.data, now)),
             hint("A contract lasts until the next one starts. If yours changes, add a new one instead of changing the old."),
-        ]),
+        ].filter(e => e !== null)),
         periods.length + adjustments.length === 0 ? null
             : section("Balance adjustments", ["Add", () => adjustmentSheet(null)], [
-                adjustments.length ? h("ul", { class: "card" }, ...adjustments.map(a => entry(withYear(a.workDate), signed(a.minutes), [a.note, contracts.at(a.workDate)?.carry ? "" : "Not in the balance: no contract that is carried over on this day"], "", () => adjustmentSheet(a)))) : null,
+                adjustments.length ? h("ul", { class: "card" }, ...adjustments.map(a => entry(withYear(a.workDate), signedHours(a.minutes), [a.note, contracts.at(a.workDate)?.carry ? (a.workDate > today ? "Counts from that day on" : "") : "Not in the balance: no contract that is carried over on this day"], "", () => adjustmentSheet(a)))) : null,
                 hint("Hours paid out, written off or corrected. For hours you already have when you start, add them on the contract's first day."),
-                hint("The balance itself is not shown yet; it comes in a later version."),
             ].filter(e => e !== null)),
     ].filter(e => e !== null);
 }
-const signed = (minutes) => (minutes > 0 ? "+" : "") + hoursText(minutes);
 const numberInput = (value) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", value });
 // Two choices; read .value.
 function choice(name, title, options, current) {
@@ -515,6 +631,7 @@ function contractSheet(c) {
     const day = numberInput(c ? formatHours(c.dayLengthMin) : "");
     const vacation = numberInput(c?.vacationDays ? String(c.vacationDays) : "");
     const carry = h("input", { type: "checkbox", checked: c?.carry ?? true });
+    const myHour = h("input", { type: "checkbox", checked: c?.myHour ?? false });
     const annualField = field("Hours a year", annual);
     const percentField = field("% of full time", percent);
     const vacationField = field("Vacation, working days from 1 April to 31 March (optional)", vacation);
@@ -537,7 +654,7 @@ function contractSheet(c) {
                     percent: daily ? numberFrom(percent, "the percentage") : 100,
                     dayLengthMin: hoursFrom(day, "the length of a full day"),
                     vacationDays: daily && vacation.value.trim() !== "" ? numberFrom(vacation, "the vacation days") : 0,
-                    carry: carry.checked,
+                    carry: carry.checked, myHour: myHour.checked,
                 };
                 return save(d => saveContract(d, c?.id ?? null, period, t.nowLocal()));
             },
@@ -549,6 +666,7 @@ function contractSheet(c) {
         field("Starts", start), kind.element, annualField, percentField,
         field("Length of a full day, hours", day), vacationField,
         h("label", { class: "check" }, carry, "Carry the balance over to the next year and contract"),
+        h("label", { class: "check" }, myHour, "MyHour: up to an hour a week of wellbeing time that counts as worked"),
     ], actions);
 }
 function adjustmentSheet(a) {
@@ -565,7 +683,7 @@ function adjustmentSheet(a) {
         }];
     if (a)
         actions.push({ text: "Delete adjustment", kind: "danger",
-            run: () => confirmSheet("Delete this adjustment?", `${withYear(a.workDate)}, ${signed(a.minutes)}. This cannot be undone.`, "Delete", () => save(d => removeAdjustment(d, a.id))) });
+            run: () => confirmSheet("Delete this adjustment?", `${withYear(a.workDate)}, ${signedHours(a.minutes)}. This cannot be undone.`, "Delete", () => save(d => removeAdjustment(d, a.id))) });
     sheet(a ? "Change adjustment" : "New adjustment", [field("Date", date), sign.element, field("Hours", hours), field("Note, such as paid out (optional)", note)], actions);
 }
 // --- Projects --------------------------------------------------------------
@@ -621,7 +739,7 @@ function backupPage() {
         h("section", {}, h("p", {}, "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, state.lastBackupAt ? `Last backup: ${t.stampText(state.lastBackupAt)}` : "No backup saved yet."), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint("Choose Save to Files, then iCloud Drive or a folder of your own.")),
         h("section", {}, h("h2", {}, "Restore"), h("p", {}, "Replaces everything in the app with a backup file."), h("label", { class: "button wide" }, "Choose a backup file", file), state.snapshotAt && h("button", { class: "wide", onclick: () => confirmSheet("Undo the last restore?", `Brings back the hours that were replaced on ${t.stampText(state.snapshotAt)}. Anything logged since then is swapped out.`, "Undo restore", async () => { state = await db.undoRestore(); render(); }) }, "Undo the last restore")),
         // The only thing about contracts in the app until there is one.
-        h("section", {}, h("h2", {}, "Contract"), hasDaysOff() ? null : h("p", {}, "Optional: with your working time contract, Logline also has a calendar for days off and counts the leave you have left."), h("button", { class: "wide", onclick: () => show("contract") }, hasDaysOff() ? "Contract" : "Set up a contract")),
+        h("section", {}, h("h2", {}, "Contract"), hasDaysOff() ? null : h("p", {}, "Optional: with your working time contract, Logline also shows how your hours add up to its target, your balance, and a calendar for days off."), h("button", { class: "wide", onclick: () => show("contract") }, hasDaysOff() ? "Contract" : "Set up a contract")),
         h("section", { class: "about" }, hint(`In the app: ${summary(state.data)}.`), storageSafe === null ? null : hint(storageSafe
             ? "The phone keeps this data even when it runs low on space."
             : "The phone may clear this data if it runs low on space, so keep backups."), hint(`Logline ${Version}. No account, and nothing is sent anywhere.`)),
@@ -696,11 +814,11 @@ function render() {
     view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now))
         : page === "reports" ? reportsPage(now)
             : page === "daysoff" ? daysOffPage(now) : page === "projects" ? projectsPage()
-                : page === "contract" ? contractPage() : backupPage()));
+                : page === "contract" ? contractPage(now) : page === "balance" ? balancePage(now) : backupPage()));
     const tasks = document.getElementById("tasks");
     if (tasks)
         fitText(tasks);
-    const tab = page !== "contract" ? page : hasDaysOff() ? "daysoff" : "backup";
+    const tab = page === "balance" ? "reports" : page !== "contract" ? page : hasDaysOff() ? "daysoff" : "backup";
     tabs.replaceChildren(...Pages.filter(([id]) => id !== "daysoff" || hasDaysOff()).map(([id, shape, text]) => h("button", { "aria-current": id === tab ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
     const s = shown(now);
     drawn = drawnKey(s);
@@ -715,18 +833,22 @@ function renderNotices() {
         overdue && page !== "backup" && h("p", { class: "notice" }, state.lastBackupAt ? `Last backup was ${overdue} days ago.` : `${overdue} days of hours and no backup yet.`, h("button", { class: "link", onclick: () => show("backup") }, "Back up")),
     ].filter(n => n instanceof Node));
 }
-// What makes the Today and Reports pages look different, apart from the seconds.
+// What makes the Today, Reports and Balance pages look different, apart from the seconds.
 const drawnKey = (s) => [s.date, s.stale?.id, s.worked].join();
 function tick() {
-    if ((page !== "today" && page !== "reports") || document.hidden)
+    if (!["today", "reports", "balance"].includes(page) || document.hidden)
         return;
     const now = t.nowLocal();
     const s = shown(now);
     // Not while typing: that would close the keyboard.
     if (drawnKey(s) !== drawn && !isTyping())
         render();
-    else if (page === "today" && !pastDay)
+    else if (page === "today" && !pastDay) {
         document.getElementById("clock").textContent = clock(iv.workedSeconds(s.today, now));
+        const doneAt = document.getElementById("done-at");
+        if (doneAt)
+            doneAt.textContent = doneAtText(now); // moves on while nothing is counted
+    }
 }
 // In step with the phone's clock, so that the seconds change when they should.
 function tickOnTheSecond() {
@@ -751,13 +873,14 @@ function watchForUpdates() {
         renderNotices();
     };
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
-        if (reg.waiting && navigator.serviceWorker.controller)
+        if (reg.waiting && reg.active)
             offer(reg.waiting);
         reg.addEventListener("updatefound", () => {
             const worker = reg.installing;
             worker?.addEventListener("statechange", () => {
-                // Without a controller this is the first install, not an update.
-                if (worker.state === "installed" && navigator.serviceWorker.controller)
+                // Without an older version this is the first install, not an update.
+                // (It may control the page already when this runs.)
+                if (worker.state === "installed" && reg.active && reg.active !== worker)
                     offer(worker);
             });
         });

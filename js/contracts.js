@@ -82,7 +82,8 @@ export function saveContract(data, id, p, now) {
     const problem = contractProblem(p, others);
     if (problem)
         throw new RuleError(problem);
-    const row = { id: old?.id ?? newId(), ...p, createdAt: old?.createdAt ?? now, updatedAt: now };
+    const row = { id: old?.id ?? newId(), ...p, myHour: p.myHour ?? false,
+        createdAt: old?.createdAt ?? now, updatedAt: now };
     return { ...data, contracts: [...others, row] };
 }
 export const removeContract = (data, id) => ({ ...data, contracts: data.contracts.filter(c => c.id !== id) });

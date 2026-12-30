@@ -47,6 +47,19 @@ const Migrations = [
         db.createObjectStore("daysOff", { keyPath: "id" });
         db.createObjectStore("adjustments", { keyPath: "id" });
     },
+    // 0.7.0: MyHour. No contract had it before; those kept for undoing a
+    // restore are completed when they are read, as above.
+    (db, tx) => {
+        db.createObjectStore("myHours", { keyPath: "id" });
+        const rows = tx.objectStore("contracts").openCursor();
+        rows.onsuccess = () => {
+            const cursor = rows.result;
+            if (!cursor)
+                return;
+            cursor.update({ ...cursor.value, myHour: false });
+            cursor.continue();
+        };
+    },
 ];
 const Tables = Object.keys(EmptyData);
 const MetaKeys = ["lastBackupAt", "lastChangeAt", "snapshotAt"];
@@ -173,7 +186,9 @@ export const undoRestore = () => transact("readwrite", (tx, done) => readState(t
         const s = req.result;
         if (!s)
             throw new Error("There is nothing to undo");
-        const next = replace(tx, old, { ...EmptyData, ...s.data }, s.lastBackupAt);
+        const data = { ...EmptyData, ...s.data };
+        const contracts = data.contracts.map(c => ({ ...c, myHour: c.myHour ?? false }));
+        const next = replace(tx, old, { ...data, contracts }, s.lastBackupAt);
         // Unlike a file, these hours may never have been backed up.
         const marked = { ...next, lastChangeAt: nowLocal() };
         writeState(tx, next, marked);

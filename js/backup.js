@@ -1,12 +1,14 @@
 // The backup file: one JSON document with everything, and its checks.
 import { contractProblem } from "./contracts.js";
 import { RuleError } from "./model.js";
-import { daysBetween, dateOf, isLocalDate, isLocalTime } from "./time.js";
+import { MaxMinutes } from "./myhour.js";
+import { daysBetween, dateOf, isLocalDate, isLocalTime, isoWeekday, monday } from "./time.js";
 const Format = "logline-web-backup";
 // Raise when a row changes shape, and keep reading the older files:
 // 2 (0.3.0): intervals have remote, days have the tasks text.
 // 3 (0.5.0): contracts, days off and balance adjustments.
-const Version = 3;
+// 4 (0.7.0): MyHour, and which contracts have it.
+const Version = 4;
 export const RemindAfterDays = 7;
 export const backupName = (now) => `logline-${dateOf(now)}-${now.slice(11, 13)}${now.slice(14, 16)}.json`;
 export const backupText = (data, now) => JSON.stringify({ format: Format, version: Version, exportedAt: now, ...data }, null, 1);
@@ -44,12 +46,14 @@ function readDay(r) {
 }
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 function readContract(r) {
-    const { id, start, kind, annualMin, percent, dayLengthMin, vacationDays, carry, createdAt, updatedAt } = r;
+    const { id, start, kind, annualMin, percent, dayLengthMin, vacationDays, carry, myHour, createdAt, updatedAt } = r;
     if (!(isId(id) && isLocalDate(start) && (kind === "annual" || kind === "daily") && isCount(annualMin)
         && isNumber(percent) && isCount(dayLengthMin) && isNumber(vacationDays) && typeof carry === "boolean"
+        && typeof myHour === "boolean"
         && isLocalTime(createdAt) && isLocalTime(updatedAt)))
         return null;
-    const row = { id, start, kind, annualMin, percent, dayLengthMin, vacationDays, carry, createdAt, updatedAt };
+    const row = { id, start, kind, annualMin, percent, dayLengthMin, vacationDays, carry, myHour,
+        createdAt, updatedAt };
     return contractProblem(row, []) === "" ? row : null;
 }
 function readDayOff(r) {
@@ -62,6 +66,13 @@ function readDayOff(r) {
 function readAdjustment(r) {
     const { id, workDate, minutes, note, createdAt, updatedAt } = r;
     return isId(id) && isLocalDate(workDate) && isNumber(minutes) && Number.isSafeInteger(minutes) && minutes !== 0
+        && isText(note) && isLocalTime(createdAt) && isLocalTime(updatedAt)
+        ? { id, workDate, minutes, note, createdAt, updatedAt } : null;
+}
+function readMyHour(r) {
+    const { id, workDate, minutes, note, createdAt, updatedAt } = r;
+    return isId(id) && isLocalDate(workDate) && isoWeekday(workDate) <= 5
+        && isCount(minutes) && minutes >= 1 && minutes <= MaxMinutes
         && isText(note) && isLocalTime(createdAt) && isLocalTime(updatedAt)
         ? { id, workDate, minutes, note, createdAt, updatedAt } : null;
 }
@@ -104,9 +115,11 @@ export function parseBackup(text) {
     const allocations = readRows(d["allocations"], "project hours", readAllocation);
     const days = old ? [] : readRows(d["days"], "tasks", readDay);
     const noContracts = d["version"] < 3;
-    const contracts = noContracts ? [] : readRows(d["contracts"], "contracts", readContract);
+    const noMyHour = d["version"] < 4;
+    const contracts = noContracts ? [] : readRows(d["contracts"], "contracts", r => readContract(noMyHour ? { ...r, myHour: false } : r));
     const daysOff = noContracts ? [] : readRows(d["daysOff"], "days off", readDayOff);
     const adjustments = noContracts ? [] : readRows(d["adjustments"], "adjustments", readAdjustment);
+    const myHours = noMyHour ? [] : readRows(d["myHours"], "MyHour", readMyHour);
     const sorted = [...intervals].sort((a, b) => (a.start < b.start ? -1 : 1));
     for (let i = 1; i < sorted.length; ++i) {
         const end = sorted[i - 1].end; // null: running, so nothing may follow
@@ -124,7 +137,10 @@ export function parseBackup(text) {
         throw damaged("contracts that start on the same day");
     if (new Set(daysOff.map(a => a.workDate + a.kind)).size !== daysOff.length)
         throw damaged("days off listed twice");
-    return { exportedAt: d["exportedAt"], data: { intervals, projects, allocations, days, contracts, daysOff, adjustments } };
+    if (new Set(myHours.map(m => monday(m.workDate))).size !== myHours.length)
+        throw damaged("two MyHours in a week");
+    return { exportedAt: d["exportedAt"],
+        data: { intervals, projects, allocations, days, contracts, daysOff, adjustments, myHours } };
 }
 // "12 intervals on 5 days, 3 projects", and what there is of the rest
 export function summary(data) {
@@ -135,7 +151,8 @@ export function summary(data) {
         + n(data.projects.length, "project")
         + (data.contracts.length ? `, ${n(data.contracts.length, "contract")}` : "")
         + (off ? `, ${n(off, "day")} off` : "")
-        + (data.adjustments.length ? `, ${n(data.adjustments.length, "balance adjustment")}` : "");
+        + (data.adjustments.length ? `, ${n(data.adjustments.length, "balance adjustment")}` : "")
+        + (data.myHours.length ? `, ${n(data.myHours.length, "MyHour")}` : "");
 }
 // Days since the data was last safe in a file, or null if no reminder is
 // due: nothing changed since the last backup, or it is under a week old.

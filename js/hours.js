@@ -27,3 +27,11 @@ export function formatHours(minutes) {
     const frac = String(hundredths % 100).padStart(2, "0").replace(/0+$/, "");
     return (minutes < 0 ? "-" : "") + Math.floor(hundredths / 100) + (frac ? "." + frac : "");
 }
+export const hoursText = (minutes) => `${formatHours(minutes)} h`;
+export const signedHours = (minutes) => (minutes > 0 ? "+" : "") + hoursText(minutes);
+// "18" or "1.5", and with the word: "1 day", "1.5 days"
+export const daysNumber = (days) => String(Math.round(days * 10) / 10);
+export const daysText = (days) => {
+    const text = daysNumber(days);
+    return `${text} ${text === "1" ? "day" : "days"}`;
+};

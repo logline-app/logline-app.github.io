@@ -28,7 +28,8 @@ export function toggleDayOff(data, date, kind, fraction, now) {
         createdAt: same?.createdAt ?? now, updatedAt: now };
     return { ...data, daysOff: [...without(full ? existing : same ? [same] : []), row] };
 }
-function sumOff(off, { first, last }) {
+// Days off on the working days of the range.
+export function sumOff(off, { first, last }) {
     let sum = 0;
     for (const [date, fraction] of off) {
         if (first <= date && date <= last && Calendar.isWorkingDay(date))

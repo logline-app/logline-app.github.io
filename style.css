@@ -10,6 +10,7 @@
   --on-accent: #ffffff;
   --rope: #8f5a1f;
   --danger: #b3261e;
+  --good: #1f7540;
   --fill: #dfe9ee;
 }
 @media (prefers-color-scheme: dark) {
@@ -23,6 +24,7 @@
     --on-accent: #06202e;
     --rope: #e6bd85;
     --danger: #ff8d84;
+  --good: #62c370;
     --fill: #1c3a4c;
   }
 }
@@ -55,6 +57,9 @@ header.day > div { flex: 1; min-width: 0; }
 .arrow svg { width: 26px; height: 26px; fill: currentColor; }
 .hint { color: var(--dim); font-size: 15px; }
 .error { color: var(--danger); }
+.good { color: var(--good); }
+.ends { display: flex; justify-content: space-between; gap: 12px; }
+.note { padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; }
 
 /* Controls. 16px or more in inputs, or iOS zooms the page. */
 button, .button, input, textarea { font: inherit; color: inherit; touch-action: manipulation; }
@@ -101,6 +106,19 @@ button.link { background: none; color: var(--accent); font-weight: 600; padding:
 }
 .running .play { background: var(--rope); color: var(--bg); }
 .play svg { width: 56px; height: 56px; fill: currentColor; }
+
+/* Progress bar */
+.bar { display: block; width: 100%; margin-top: 24px; padding: 12px 16px; background: var(--card); border-radius: 14px; font-variant-numeric: tabular-nums; }
+.bar .ends > :last-child { text-align: right; }
+.track { position: relative; display: block; height: 12px; margin: 10px 0 8px; background: var(--fill); }
+.track i { position: absolute; top: 0; height: 100%; }
+.track .done { background: var(--accent); }
+.track .over { background: var(--good); }
+.track .under { background: var(--danger); opacity: .6; }
+.track .mark { top: -4px; height: 20px; border-left: 2px solid var(--text); margin-left: -1px; }
+.dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); opacity: .35; }
+.dots .on { opacity: 1; background: var(--accent); }
 
 /* Lists */
 .heading { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
@@ -164,8 +182,12 @@ button.link { background: none; color: var(--accent); font-weight: 600; padding:
 .entry .title .value { color: var(--text); font-weight: 600; white-space: nowrap; }
 .entry .tasks { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.field + .check { margin-top: 12px; }
+.field + .check, .check + .check { margin-top: 12px; }
 .check input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+
+.balance { margin-top: 16px; }
+.year { padding: 10px 16px; }
+.year p { margin: 0; }
 
 /* Days off */
 .kind { border-bottom: 4px solid var(--kind); }
@@ -245,7 +267,7 @@ dialog::backdrop { background: rgb(4 18 27 / .55); }
 .actions { display: grid; gap: 8px; margin-top: 16px; }
 .field { display: block; margin-top: 14px; min-width: 0; }
 .field span { display: block; font-size: 15px; color: var(--dim); margin-bottom: 4px; }
-.field input {
+.field input, .field select {
   -webkit-appearance: none;
   appearance: none;
   display: block;
@@ -257,6 +279,13 @@ dialog::backdrop { background: rgb(4 18 27 / .55); }
   border-radius: 10px;
   background: var(--bg);
   font-size: 19px;
+}
+/* The arrow is drawn: the page's policy allows no images in the style. */
+.field select {
+  padding-right: 36px;
+  color: inherit;
+  background: linear-gradient(45deg, transparent 50%, var(--dim) 50%) right 18px center / 7px 7px no-repeat,
+              linear-gradient(-45deg, transparent 50%, var(--dim) 50%) right 11px center / 7px 7px no-repeat, var(--bg);
 }
 .field input[type=time], .field input[type=date] { display: flex; align-items: center; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

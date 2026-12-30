@@ -37,6 +37,8 @@ export function dateText(d) {
 }
 export const weekday = (d) => Days[new Date(ms(d + "T00:00:00")).getUTCDay()];
 export const dayMonth = (d) => `${Number(d.slice(8, 10))} ${Months[Number(d.slice(5, 7)) - 1]}`;
+// "29 Dec"
+export const shortDate = (d) => dayMonth(d).replace(/ (...).*/, " $1");
 // 1 = Monday ... 7 = Sunday
 export const isoWeekday = (d) => new Date(ms(d + "T00:00:00")).getUTCDay() || 7;
 export const monday = (d) => addDays(d, 1 - isoWeekday(d));
