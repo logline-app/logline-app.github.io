@@ -26,6 +26,13 @@ function progressIn(input, { first, last }, today) {
         done += from <= date && date <= last ? minutes : 0;
     return periodProgress(Calendar, { first: from, last }, today, input.contracts, done, (input.worked.get(today) ?? 0) + (input.myHour.get(today) ?? 0), absenceMap(input.absences));
 }
+// The same for the graphs, of a year too; null if no contract has begun by
+// the end of the range.
+export function progressOf(data, range, now) {
+    const input = balanceInput(data, now);
+    const start = input.contracts.periods[0]?.start;
+    return start && start <= range.last ? progressIn(input, range, workDay(data.intervals, now)) : null;
+}
 // "2026", "Apr – Dec 2026" or "15 Jun – 31 Dec 2026"
 export function rangeText({ first, last }) {
     const year = rangeOf("year", first);

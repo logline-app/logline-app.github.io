@@ -12,6 +12,7 @@
   --danger: #b3261e;
   --good: #1f7540;
   --fill: #dfe9ee;
+  --off: #f3dcb8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -24,8 +25,9 @@
     --on-accent: #06202e;
     --rope: #e6bd85;
     --danger: #ff8d84;
-  --good: #62c370;
+    --good: #62c370;
     --fill: #1c3a4c;
+    --off: #5a4a2c;
   }
 }
 
@@ -188,6 +190,31 @@ button.link { background: none; color: var(--accent); font-weight: 600; padding:
 .balance { margin-top: 16px; }
 .year { padding: 10px 16px; }
 .year p { margin: 0; }
+
+/* Graphs. The classes of what is drawn are also those of the legend. */
+.chart { padding: 10px 8px 6px; }
+.chart svg { display: block; width: 100%; }
+.chart text { fill: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart .left { text-anchor: end; }
+.chart .below { text-anchor: middle; }
+.chart polyline { fill: none; stroke-linejoin: round; }
+.chart .grid { stroke: var(--line); }
+.chart .logged { fill: var(--accent); }
+.chart .free, .chart .absent { shape-rendering: crispEdges; }  /* no seams between days */
+.chart .free { fill: var(--fill); }
+.chart .absent { fill: var(--off); }
+.chart .worked { stroke: var(--accent); stroke-width: 3; }
+.chart .nominal { stroke: var(--text); stroke-width: 1.5; }
+.chart .annual { stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 7 5; }
+.legend { list-style: none; margin: 10px 0 0; padding: 0 4px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.legend li { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.legend b { margin-left: auto; font-weight: 600; }
+.key { flex: none; width: 22px; }
+.key.free, .key.absent { height: 16px; border: 1px solid var(--line); background: var(--fill); }
+.key.absent { background: var(--off); }
+.key.worked { border-top: 3px solid var(--accent); }
+.key.nominal { border-top: 2px solid var(--text); }
+.key.annual { border-top: 2px dashed var(--dim); }
 
 /* Days off */
 .kind { border-bottom: 4px solid var(--kind); }

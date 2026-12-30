@@ -3,8 +3,9 @@ import { Contracts, removeAdjustment, removeContract, saveAdjustment, saveContra
 import * as days from "./days.js";
 import * as off from "./daysoff.js";
 import * as db from "./db.js";
-import { field, h, icon, message, sheet, swatch } from "./dom.js";
+import { field, h, icon, message, s, sheet, swatch } from "./dom.js";
 import * as fig from "./figures.js";
+import * as gr from "./graphs.js";
 import { daysNumber, daysText, formatHours, hoursText, parseHours, parseNumber, signedHours } from "./hours.js";
 import { installPage } from "./install.js";
 import * as iv from "./intervals.js";
@@ -20,7 +21,7 @@ const notices = document.getElementById("notices");
 let state;
 let page = "today";
 let pastDay = null; // open on the Today page instead of today
-let period = "month";
+let period = "month"; // of Reports and Graphs
 let reportDate = null; // in the period shown; null: the current one
 let offMonth = null; // a date in the month of the Days off page; null: this one
 let offKind = "vacation"; // what a tap there marks
@@ -385,33 +386,42 @@ function hoursSheet(date, project, minutes) {
 }
 // --- Reports ---------------------------------------------------------------
 const Dot = " · ";
+function openPeriod(next, date, today) {
+    const r = t.rangeOf(next, date);
+    period = next;
+    reportDate = r.first <= today && today <= r.last ? null : date;
+    render();
+}
+// Week, month or year, and which one; Reports and Graphs show the same.
+function periodPicker(today) {
+    const date = reportDate ?? today;
+    const range = t.rangeOf(period, date);
+    const arrow = (shape, label, forward) => h("button", { class: "arrow", label, disabled: forward && range.last >= today,
+        onclick: () => openPeriod(period, rp.step(period, date, forward), today) }, icon(shape));
+    return [
+        h("div", { class: "periods" }, ...["week", "month", "year"].map(p => 
+        // From a past period to the one its first day is in.
+        h("button", { "aria-pressed": String(p === period), onclick: () => openPeriod(p, reportDate ? range.first : today, today) }, p[0].toUpperCase() + p.slice(1)))),
+        h("div", { class: "period" }, arrow("previous", `Previous ${period}`, false), h("div", {}, h("h2", {}, rp.periodText(period, date)), period === "week" && hint(`${t.shortDate(range.first)} – ${t.shortDate(range.last)} ${range.last.slice(0, 4)}`)), arrow("next", `Next ${period}`, true)),
+    ];
+}
 function reportsPage(now) {
     const today = iv.workDay(state.data.intervals, now);
     const date = reportDate ?? today;
     const range = t.rangeOf(period, date);
     const report = rp.buildReport(state.data, range, now);
     const target = fig.reportTarget(state.data, period, date, now);
-    const open = (next, d) => {
-        const r = t.rangeOf(next, d);
-        period = next;
-        reportDate = r.first <= today && today <= r.last ? null : d;
-        render();
-    };
-    const arrow = (shape, label, forward) => h("button", { class: "arrow", label, disabled: forward && range.last >= today,
-        onclick: () => open(period, rp.step(period, date, forward)) }, icon(shape));
     const name = rp.periodText(period, date);
     const has = report.days.length > 0;
     return [
         h("header", {}, h("h1", {}, "Reports")),
         balanceLine(now),
-        h("div", { class: "periods" }, ...["week", "month", "year"].map(p => 
-        // From a past period to the one its first day is in.
-        h("button", { "aria-pressed": String(p === period), onclick: () => open(p, reportDate ? range.first : today) }, p[0].toUpperCase() + p.slice(1)))),
-        h("div", { class: "period" }, arrow("previous", `Previous ${period}`, false), h("div", {}, h("h2", {}, name), period === "week" && hint(`${t.shortDate(range.first)} – ${t.shortDate(range.last)} ${range.last.slice(0, 4)}`)), arrow("next", `Next ${period}`, true)),
+        ...periodPicker(today),
         h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null, report.myHourMinutes > 0 ? hint(myHourPlus(report.myHourMinutes)) : null, ...(target ? [hint(target.text), h("p", { class: fig.toneOf(target.differenceMin) }, differenceText(target))] : [])),
+        h("button", { class: "wide", onclick: () => show("graphs") }, "Graphs"),
         has ? section("Projects", null, projectTotals(report)) : hint(`Nothing logged in this ${period}.`),
         has ? section(period === "year" ? "Months" : "Days", null, period !== "year" ? [dayList(report)] : [
-            monthList(report, now, m => { open("month", m); scrollTo(0, 0); }),
+            monthList(report, now, m => { openPeriod("month", m, today); scrollTo(0, 0); }),
             ...(target?.annual ? [hint("Months are compared with their working days, the year with the contract's total, which leaves room for vacation.")] : []),
         ]) : null,
         has ? h("button", { class: "wide", onclick: () => csvSheet(report, target, name, rp.periodName(period, date)) }, "Save as CSV") : null,
@@ -466,6 +476,82 @@ function csvSheet(report, target, name, fileName) {
         { text: "Days", kind: "primary", run: file("days", rp.daysCsv) },
         { text: "Projects", kind: "primary", run: file("projects", rp.projectsCsv) },
     ]);
+}
+// --- Graphs ----------------------------------------------------------------
+// Opened from Reports, on the period shown there.
+function graphsPage(now) {
+    const today = iv.workDay(state.data.intervals, now);
+    const date = reportDate ?? today;
+    const g = gr.buildGraph(state.data, period, date, now);
+    const { progress: p, days } = g;
+    const { last } = t.rangeOf(period, date);
+    const name = rp.periodText(period, date);
+    const done = g.worked.at(-1);
+    const from = g.nominal && g.nominal.from > 0 ? days[g.nominal.from].date : null;
+    const logged = days.filter(d => d.spans.length > 0).length;
+    const key = (kind, text, value = "", tone = "") => h("li", {}, h("i", { class: `key ${kind}` }), h("span", {}, text), h("b", { class: tone }, value));
+    const shades = [
+        ...(days.some(isShadedFree) ? [key("free", "Weekend or holiday")] : []),
+        ...(days.some(d => d.absent) ? [key("absent", "Day off")] : []),
+    ];
+    return [
+        h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show("reports") }, icon("previous")), h("div", {}, h("h1", {}, "Graphs"))),
+        ...periodPicker(today),
+        section("Working hours", null, [
+            timesChart(g, `Logged times of each day, ${name}: ${daysText(logged)} with hours`),
+            logged === 0 ? hint(`Nothing logged in this ${period}.`) : null,
+            shades.length > 0 ? h("ul", { class: "legend" }, ...shades) : null,
+        ].filter(e => e !== null)),
+        section(p ? "Worked and nominal" : "Worked in all", null, [
+            totalsChart(g, `Hours adding up, ${name}: worked ${hoursText(done)}${p ? `, nominal ${hoursText(p.expectedMin)}` : ""}`),
+            h("ul", { class: "legend" }, key("worked", g.myHourMin > 0 ? "Worked, with MyHour" : "Worked", hoursText(done)), ...(p ? [
+                key("nominal", last >= today ? "Nominal by today" : "Nominal", hoursText(p.expectedMin)),
+                ...(g.annualMin > 0 ? [key("annual", "Annual target", hoursText(g.annualMin))] : []),
+                key("", "Difference", signedHours(p.overUnderMin), fig.toneOf(p.overUnderMin)),
+            ] : [])),
+            p ? hint("Nominal is the length of the working days, without days off."
+                + (from ? ` Hours are compared from ${withYear(from)}, when the contract starts.` : "")) : null,
+        ].filter(e => e !== null)),
+    ];
+}
+// Too many to be of use in a year.
+const isShadedFree = (d) => !d.workingDay && period !== "year";
+// The plot area of the charts, in the units of their viewBox. On an iPhone
+// one is about a pixel.
+const Plot = { left: 52, top: 10, width: 304, height: 210 };
+const rect = (kind, x, y, width, height) => s("rect", { class: kind, x, y, width, height });
+const line = (kind, points) => s("polyline", { class: kind, points: points.map(p => p.map(n => n.toFixed(2)).join()).join(" ") });
+const label = (kind, x, y, text) => s("text", { class: kind, x, y }, text);
+// Axis labels round what is drawn. rows: the labels on the left, 0 to 1 from the top.
+function chart(title, days, rows, ...drawn) {
+    const { left, top, width, height } = Plot;
+    const x = (part) => left + part * width;
+    const ticks = gr.dayTicks(days);
+    return h("div", { class: "card chart" }, s("svg", { viewBox: `0 0 ${left + width + 4} ${top + height + 24}`, role: "img", "aria-label": title }, ...rows.map(r => label("left", left - 6, top + r.at * height + 4, r.text)), ...ticks.map(d => label("below", x(d.at), top + height + 17, d.text)), ...ticks.filter(d => d.line !== null).map(d => line("grid", [[x(d.line), top], [x(d.line), top + height]])), ...drawn));
+}
+// A bar from start to end of each interval, the morning at the top.
+function timesChart(g, title) {
+    const { left, top, width, height } = Plot;
+    const axis = gr.timeAxis(g.days);
+    const part = (minute) => (minute - axis.first) / (axis.last - axis.first);
+    const y = (minute) => top + part(minute) * height;
+    const day = width / g.days.length;
+    const gap = day >= 4 ? day * 0.2 : 0;
+    const ticks = gr.ticksOf(axis);
+    return chart(title, g.days, ticks.map(m => ({ at: part(m), text: gr.clockText(m) })), ...g.days.flatMap((d, i) => (d.absent || isShadedFree(d)
+        ? [rect(d.absent ? "absent" : "free", left + i * day, top, day, height)] : [])), 
+    // Only across days with hours, or the lines would hide the empty ones.
+    ...gr.loggedRuns(g.days).flatMap(r => ticks.map(m => line("grid", [[left + r.first * day, y(m)], [left + (r.first + r.count) * day, y(m)]]))), ...g.days.flatMap((d, i) => d.spans.map(b => rect("logged", left + i * day + gap / 2, y(b.from), day - gap, Math.max(1, y(b.to) - y(b.from))))));
+}
+// Each day's total is at the end of its column.
+function totalsChart(g, title) {
+    const { left, top, width, height } = Plot;
+    const axis = gr.totalsAxis(g);
+    const y = (minutes) => top + height - minutes / axis.last * height;
+    const across = (kind, minutes) => line(kind, [[left, y(minutes)], [left + width, y(minutes)]]);
+    const totals = (kind, values, from) => line(kind, values.map((n, i) => [left + (from + i) / g.days.length * width, y(n)]));
+    const ticks = gr.ticksOf(axis);
+    return chart(title, g.days, ticks.map(m => ({ at: 1 - m / axis.last, text: `${m / 60} h` })), ...ticks.map(m => across("grid", m)), ...(g.annualMin > 0 ? [across("annual", g.annualMin)] : []), ...(g.nominal ? [totals("nominal", g.nominal.totals, g.nominal.from)] : []), totals("worked", g.worked, 0));
 }
 // --- Balance ---------------------------------------------------------------
 // At the top of Reports, whatever period is shown. null without a contract.
@@ -814,11 +900,12 @@ function render() {
     view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now))
         : page === "reports" ? reportsPage(now)
             : page === "daysoff" ? daysOffPage(now) : page === "projects" ? projectsPage()
-                : page === "contract" ? contractPage(now) : page === "balance" ? balancePage(now) : backupPage()));
+                : page === "contract" ? contractPage(now) : page === "balance" ? balancePage(now)
+                    : page === "graphs" ? graphsPage(now) : backupPage()));
     const tasks = document.getElementById("tasks");
     if (tasks)
         fitText(tasks);
-    const tab = page === "balance" ? "reports" : page !== "contract" ? page : hasDaysOff() ? "daysoff" : "backup";
+    const tab = page === "balance" || page === "graphs" ? "reports" : page !== "contract" ? page : hasDaysOff() ? "daysoff" : "backup";
     tabs.replaceChildren(...Pages.filter(([id]) => id !== "daysoff" || hasDaysOff()).map(([id, shape, text]) => h("button", { "aria-current": id === tab ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
     const s = shown(now);
     drawn = drawnKey(s);
@@ -833,10 +920,10 @@ function renderNotices() {
         overdue && page !== "backup" && h("p", { class: "notice" }, state.lastBackupAt ? `Last backup was ${overdue} days ago.` : `${overdue} days of hours and no backup yet.`, h("button", { class: "link", onclick: () => show("backup") }, "Back up")),
     ].filter(n => n instanceof Node));
 }
-// What makes the Today, Reports and Balance pages look different, apart from the seconds.
+// What makes the Today, Reports, Graphs and Balance pages look different, apart from the seconds.
 const drawnKey = (s) => [s.date, s.stale?.id, s.worked].join();
 function tick() {
-    if (!["today", "reports", "balance"].includes(page) || document.hidden)
+    if (!["today", "reports", "graphs", "balance"].includes(page) || document.hidden)
         return;
     const now = t.nowLocal();
     const s = shown(now);

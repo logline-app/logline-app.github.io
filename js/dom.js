@@ -26,17 +26,15 @@ const Shapes = {
     daysoff: "M6.500 2.500h2.200V5h6.600V2.500h2.200V5H21v16H3V5h3.500zM5.200 9.700v9.100h13.600V9.700zM7.500 12h3.500v3.500H7.500z",
     backup: "M12 2.5 6.5 8l1.5 1.5 2.9-2.9V15h2.2V6.6L16 9.5 17.500 8zM4 12v9h16v-9h-2.200v6.800H6.200V12z",
 };
-export function icon(name) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", Shapes[name]);
-    path.setAttribute("fill-rule", "evenodd");
-    svg.append(path);
-    return svg;
+// An SVG element. Its looks come from the style sheet.
+export function s(tag, attributes, ...children) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes))
+        el.setAttribute(name, String(value));
+    el.append(...children);
+    return el;
 }
+export const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: Shapes[name], "fill-rule": "evenodd" }));
 export function swatch(color) {
     const el = h("span", { class: "swatch" });
     el.style.setProperty("--swatch", color);
