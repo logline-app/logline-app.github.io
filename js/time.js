@@ -20,6 +20,11 @@ export function isLocalDate(v) {
 }
 export const dateOf = (t) => t.slice(0, 10);
 export const hhmm = (t) => t.slice(11, 16);
+// "12:30", or "01:00 +1" on a later day than date.
+export function timeText(time, date) {
+    const days = daysBetween(date, dateOf(time));
+    return hhmm(time) + (days > 0 ? ` +${days}` : "");
+}
 // time is 'HH:mm', as an <input type="time"> gives it.
 export const at = (date, time) => `${date}T${time}:00`;
 export const secsBetween = (a, b) => (ms(b) - ms(a)) / 1000;
@@ -32,5 +37,12 @@ export function dateText(d) {
 }
 export const weekday = (d) => Days[new Date(ms(d + "T00:00:00")).getUTCDay()];
 export const dayMonth = (d) => `${Number(d.slice(8, 10))} ${Months[Number(d.slice(5, 7)) - 1]}`;
+export const monday = (d) => addDays(d, -((new Date(ms(d + "T00:00:00")).getUTCDay() + 6) % 7));
+// ISO 8601: a week belongs to the year its Thursday is in.
+export function isoWeek(d) {
+    const thursday = addDays(monday(d), 3);
+    const year = thursday.slice(0, 4);
+    return { year: Number(year), week: Math.floor(daysBetween(`${year}-01-01`, thursday) / 7) + 1 };
+}
 // "29 December 2026, 15:30"
 export const stampText = (t) => `${dayMonth(dateOf(t))} ${t.slice(0, 4)}, ${hhmm(t)}`;

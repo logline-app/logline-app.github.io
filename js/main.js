@@ -1,4 +1,5 @@
 import { backupName, backupOverdueDays, backupText, parseBackup, summary } from "./backup.js";
+import * as days from "./days.js";
 import * as db from "./db.js";
 import { field, h, icon, message, sheet, swatch } from "./dom.js";
 import { formatHours, parseHours } from "./hours.js";
@@ -6,6 +7,7 @@ import { installPage } from "./install.js";
 import * as iv from "./intervals.js";
 import { RuleError } from "./model.js";
 import * as pr from "./projects.js";
+import * as rp from "./reports.js";
 import * as t from "./time.js";
 import { Version } from "./version.js";
 const view = document.getElementById("view");
@@ -14,6 +16,8 @@ const notices = document.getElementById("notices");
 let state;
 let page = "today";
 let pastDay = null; // open on the Today page instead of today
+let period = "month";
+let reportDate = null; // in the period shown; null: the current one
 let errorText = "";
 let errorTimer;
 let applyUpdate = null;
@@ -40,6 +44,25 @@ async function tap(action) {
         saving = false;
     }
 }
+// The tasks text as typed, until it is saved: 1 s after typing stops, when
+// the field loses focus and when the page or the app is left.
+const drafts = new Map();
+let draftTimer;
+// Leaves the page as it is, so the keyboard and the cursor stay.
+async function saveDrafts() {
+    clearTimeout(draftTimer);
+    const unsaved = [...drafts];
+    if (unsaved.length === 0)
+        return;
+    const now = t.nowLocal();
+    state = await db.change(data => unsaved.reduce((d, [date, text]) => days.setTasksText(d, date, text, now), data));
+    for (const [date, text] of unsaved) {
+        if (drafts.get(date) === text)
+            drafts.delete(date);
+    }
+}
+const autosave = () => void saveDrafts().catch((e) => showError(message(e)));
+const isTyping = () => document.activeElement?.id === "tasks";
 function showError(text) {
     errorText = text;
     clearTimeout(errorTimer);
@@ -54,11 +77,6 @@ const clock = (secs) => {
 // With the year if it is not this one.
 const dayText = (d) => t.dateText(d) + (d.slice(0, 4) === t.nowLocal().slice(0, 4) ? "" : ` ${d.slice(0, 4)}`);
 const isToday = (d) => d === iv.workDay(state.data.intervals, t.nowLocal());
-// "12:30", or "01:00 +1" on a later day than date.
-function timeText(time, date) {
-    const days = t.daysBetween(date, t.dateOf(time));
-    return t.hhmm(time) + (days > 0 ? ` +${days}` : "");
-}
 function shown(now) {
     const rows = state.data.intervals;
     const date = iv.workDay(rows, now);
@@ -100,6 +118,7 @@ function pastDayPage(date, now) {
         // Until it has an end, nothing can be added after it.
         stale && stale.workDate <= date ? h("section", {}, hint(`Pause was forgotten on ${dayText(stale.workDate)}.`), h("button", { class: "primary wide", onclick: () => intervalSheet(stale) }, "Set the missing end time")) : null,
         section("Intervals", ["Add", () => addSheet(date)], timeline(rows, date)),
+        section("Tasks", null, [tasksField(date)]),
         section("Projects", ["Add", () => tagSheet(date)], projectHours(date, worked)),
     ].filter(e => e !== null);
 }
@@ -107,7 +126,7 @@ function todayPage(now) {
     const { date, today, stale, worked } = shown(now);
     const isRunning = today.some(w => w.end === null);
     const status = stale ? `Still running from ${dayText(stale.workDate)}`
-        : isRunning ? "Logging" : today.length ? "Paused" : "Not started";
+        : isRunning ? (iv.running(today).remote ? "Logging, remote" : "Logging") : today.length ? "Paused" : "Not started";
     const [shape, label] = stale ? ["attention", "Set the missing end time"]
         : isRunning ? ["pause", "Pause"] : ["play", "Play"];
     const press = () => {
@@ -120,6 +139,7 @@ function todayPage(now) {
         dayHeader(date, date),
         h("section", { class: "clock" + (isRunning ? " running" : "") }, h("output", { id: "clock" }, clock(iv.workedSeconds(today, now))), h("button", { class: "play", label, onclick: press }, icon(shape)), h("p", { id: "status" }, status), stale ? h("p", { class: "hint" }, "Pause was forgotten. Tap the button to set when that work ended.") : null),
         section("Intervals", ["Add", () => addSheet(date)], timeline(today, date)),
+        section("Tasks", null, [tasksField(date)]),
         section("Projects", ["Add", () => tagSheet(date)], projectHours(date, worked)),
     ];
 }
@@ -132,16 +152,36 @@ function timeline(today, date) {
         return [hint(isToday(date) ? "Nothing logged yet. Tap play when you start working." : "Nothing logged on this day.")];
     const rows = [];
     today.forEach((w, i) => {
-        const before = today[i - 1]?.end;
-        if (before) {
-            // As shown, in whole minutes; under a minute is not a break.
-            const mins = t.secsBetween(before.slice(0, 16) + ":00", w.start.slice(0, 16) + ":00") / 60;
-            if (mins > 0)
-                rows.push(h("li", { class: "break" }, `Break, ${mins} min`));
-        }
-        rows.push(h("li", {}, h("button", { class: "row", onclick: () => intervalSheet(w) }, h("span", {}, `${timeText(w.start, date)} – ${w.end ? timeText(w.end, date) : "now"}`), h("span", { class: "value" }, w.end ? `${formatHours(iv.workedMinutes([w], w.end))} h` : "running"))));
+        const pause = iv.breakMinutes(today[i - 1], w);
+        if (pause > 0)
+            rows.push(h("li", { class: "break" }, `Break, ${pause} min`));
+        const times = `${t.timeText(w.start, date)} – ${w.end ? t.timeText(w.end, date) : "now"}`;
+        rows.push(h("li", { class: "interval" }, h("button", { class: "row", onclick: () => intervalSheet(w) }, h("span", {}, times), h("span", { class: "value" }, w.end ? `${formatHours(iv.workedMinutes([w], w.end))} h` : "running")), h("button", { class: "remote", label: `Remote work: ${times}`, "aria-pressed": String(w.remote),
+            onclick: () => void tap(() => save(d => iv.setRemote(d, w.id, !w.remote, t.nowLocal()))) }, icon("home"))));
     });
-    return [h("ul", { class: "card" }, ...rows)];
+    const stale = iv.staleInterval(today, t.nowLocal());
+    return [
+        h("ul", { class: "card" }, ...rows),
+        h("div", { class: "below" }, hint("The house marks remote work."), stale ? null : h("button", { onclick: () => void tap(() => save(d => iv.addLunch(d, date, t.nowLocal()))) }, "+1 h lunch")),
+    ];
+}
+function tasksField(date) {
+    const input = h("textarea", { id: "tasks", rows: "3", label: "Tasks", placeholder: "What did you work on?" });
+    input.value = drafts.get(date) ?? days.tasksText(state.data, date);
+    input.addEventListener("input", () => {
+        drafts.set(date, input.value);
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(autosave, 1000);
+        fitText(input);
+    });
+    input.addEventListener("blur", autosave);
+    return input;
+}
+// Grows with the text. It shrinks only when drawn again, as that would make
+// the page jump while typing.
+function fitText(input) {
+    if (input.scrollHeight > input.clientHeight)
+        input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
 }
 function projectHours(date, worked) {
     const rows = pr.dayAllocations(state.data, date);
@@ -262,6 +302,81 @@ function hoursSheet(date, project, minutes) {
             run: () => save(d => pr.untagProject(d, date, project.id)) },
     ]);
 }
+// --- Reports ---------------------------------------------------------------
+const Dot = " · ";
+const hoursText = (minutes) => `${formatHours(minutes)} h`;
+const daysText = (days) => {
+    const text = rp.daysText(days);
+    return `${text} ${text === "1" ? "day" : "days"}`;
+};
+function reportsPage(now) {
+    const today = iv.workDay(state.data.intervals, now);
+    const date = reportDate ?? today;
+    const range = rp.rangeOf(period, date);
+    const report = rp.buildReport(state.data, range, now);
+    const open = (next, d) => {
+        const r = rp.rangeOf(next, d);
+        period = next;
+        reportDate = r.first <= today && today <= r.last ? null : d;
+        render();
+    };
+    const arrow = (shape, label, forward) => h("button", { class: "arrow", label, disabled: forward && range.last >= today,
+        onclick: () => open(period, rp.step(period, date, forward)) }, icon(shape));
+    const short = (d) => t.dayMonth(d).replace(/ (...).*/, " $1");
+    const name = rp.periodText(period, date);
+    const has = report.days.length > 0;
+    return [
+        h("header", {}, h("h1", {}, "Reports")),
+        h("div", { class: "periods" }, ...["week", "month", "year"].map(p => 
+        // From a past period to the one its first day is in.
+        h("button", { "aria-pressed": String(p === period), onclick: () => open(p, reportDate ? range.first : today) }, p[0].toUpperCase() + p.slice(1)))),
+        h("div", { class: "period" }, arrow("previous", `Previous ${period}`, false), h("div", {}, h("h2", {}, name), period === "week" && hint(`${short(range.first)} – ${short(range.last)} ${range.last.slice(0, 4)}`)), arrow("next", `Next ${period}`, true)),
+        h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null),
+        has ? section("Projects", null, projectTotals(report)) : hint(`Nothing logged in this ${period}.`),
+        has ? section(period === "year" ? "Months" : "Days", null, [period === "year" ? monthList(report, m => { open("month", m); scrollTo(0, 0); }) : dayList(report)]) : null,
+        has ? h("button", { class: "wide", onclick: () => csvSheet(report, name, rp.periodName(period, date)) }, "Save as CSV") : null,
+    ].filter(e => e !== null);
+}
+function projectTotals(report) {
+    const row = (color, name, minutes, days, archived) => h("li", { class: "total" }, swatch(color), h("div", {}, h("span", { class: "name" }, name), hint(`${daysText(days)}${archived ? `${Dot}archived` : ""}`)), h("div", { class: "value" }, h("b", {}, hoursText(minutes)), report.workedMinutes > 0 ? hint(`${rp.percentText(minutes, report.workedMinutes)} %`) : null));
+    const rows = report.projects.map(p => row(p.project.color, p.project.name, p.minutes, p.days, p.project.status === "archived"));
+    if (report.untaggedMinutes > 0)
+        rows.push(row("transparent", "Untagged", report.untaggedMinutes, report.untaggedDays, false));
+    return [
+        rows.length > 0 ? h("ul", { class: "card" }, ...rows) : hint("No project hours."),
+        report.overMinutes > 0
+            ? h("p", { class: "hint error" }, `Some days have more project hours than worked time, ${hoursText(report.overMinutes)} in all.`)
+            : null,
+    ].filter(e => e !== null);
+}
+const projectsText = (projects) => projects.map(p => `${p.project.name} ${formatHours(p.minutes)}`).join(Dot);
+// Newest first. A tap opens the day.
+function dayList(report) {
+    return h("ul", { class: "card" }, ...[...report.days].reverse().map(d => {
+        const times = d.start && `${t.timeText(d.start, d.date)} – ${d.end ? t.timeText(d.end, d.date) : "running"}`;
+        const remote = d.remoteMinutes === 0 ? ""
+            : d.remoteMinutes < d.workedMinutes ? `Remote ${hoursText(d.remoteMinutes)}` : "Remote";
+        return entry(t.dateText(d.date), d.start ? hoursText(d.workedMinutes) : "", [[times, remote].filter(Boolean).join(Dot), projectsText(d.projects)], d.tasks, () => { page = "today"; openDay(d.date); });
+    }));
+}
+function monthList(report, open) {
+    return h("ul", { class: "card" }, ...[...report.months].reverse().map(m => entry(rp.periodText("month", m.first).split(" ")[0], hoursText(m.workedMinutes), [`Worked on ${daysText(m.daysWorked)}${m.remoteMinutes > 0 ? `${Dot}Remote ${daysText(m.remoteDays)}` : ""}`,
+        projectsText(m.projects)], "", () => open(m.first))));
+}
+function entry(title, value, lines, tasks, onclick) {
+    return h("li", {}, h("button", { class: "row entry", onclick }, h("span", { class: "title" }, h("span", {}, title), h("span", { class: "value" }, value)), ...lines.filter(Boolean).map(l => h("span", { class: "hint" }, l)), tasks && h("span", { class: "hint tasks" }, tasks)));
+}
+function csvSheet(report, name, fileName) {
+    const comma = h("input", { type: "checkbox", checked: true });
+    const file = (what, text) => () => shareFile(new File([text(report, comma.checked ? "," : ".")], `logline-${what}-${fileName}.csv`, { type: "text/csv" }));
+    sheet("Save as CSV", [
+        h("p", {}, `${name}, for a spreadsheet: every day with its times, project hours and tasks, or the totals of each project.`),
+        h("label", { class: "check" }, comma, "Decimal comma (7,5)"),
+    ], [
+        { text: "Days", kind: "primary", run: file("days", rp.daysCsv) },
+        { text: "Projects", kind: "primary", run: file("projects", rp.projectsCsv) },
+    ]);
+}
 // --- Projects --------------------------------------------------------------
 function projectsPage() {
     const active = pr.projectsWith(state.data, "active");
@@ -319,12 +434,10 @@ function backupPage() {
             : "The phone may clear this data if it runs low on space, so keep backups."), hint(`Logline ${Version}. No account, and nothing is sent anywhere.`)),
     ];
 }
-// The share sheet must open straight from the tap, so nothing is awaited
-// before navigator.share().
-async function backUp() {
-    const now = t.nowLocal();
-    const text = backupText(state.data, now);
-    const file = new File([text], backupName(now), { type: "application/json" });
+// Hands a file to the share sheet, or downloads it. False if it was closed
+// without saving. The share sheet must open straight from the tap, so nothing
+// may be awaited before this.
+async function shareFile(file) {
     // Files only: with a title or text, iOS saves an extra text file.
     const shared = { files: [file] };
     let share = false;
@@ -335,7 +448,7 @@ async function backUp() {
     }
     catch (e) {
         if (e instanceof DOMException && e.name === "AbortError")
-            return; // closed without saving
+            return false;
         share = false;
     }
     if (!share) {
@@ -343,6 +456,13 @@ async function backUp() {
         h("a", { href: url, download: file.name }).click();
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
+    return true;
+}
+async function backUp() {
+    const now = t.nowLocal();
+    const file = new File([backupText(state.data, now)], backupName(now), { type: "application/json" });
+    if (!await shareFile(file))
+        return;
     state = await db.markBackedUp(now);
     render();
 }
@@ -360,7 +480,8 @@ async function restoreFrom(file) {
         }]);
 }
 // --- Page ------------------------------------------------------------------
-const Pages = [["today", "today", "Today"], ["projects", "projects", "Projects"], ["backup", "backup", "Backup"]];
+const Pages = [["today", "today", "Today"], ["reports", "reports", "Reports"],
+    ["projects", "projects", "Projects"], ["backup", "backup", "Backup"]];
 function show(next) {
     page = next;
     pastDay = null; // the Today tab leads back to today
@@ -370,12 +491,17 @@ function show(next) {
 let drawn = "";
 let drawnToday = "";
 function render() {
+    autosave(); // the field is replaced
     const now = t.nowLocal();
     // Also when the past day has become the one being worked on.
     const date = iv.dayToShow(state.data.intervals, pastDay, now);
     if (isToday(date))
         pastDay = null;
-    view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now)) : page === "projects" ? projectsPage() : backupPage()));
+    view.replaceChildren(...(page === "today" ? (pastDay ? pastDayPage(date, now) : todayPage(now))
+        : page === "reports" ? reportsPage(now) : page === "projects" ? projectsPage() : backupPage()));
+    const tasks = document.getElementById("tasks");
+    if (tasks)
+        fitText(tasks);
     tabs.replaceChildren(...Pages.map(([id, shape, text]) => h("button", { "aria-current": id === page ? "page" : undefined, onclick: () => show(id) }, icon(shape), text)));
     const s = shown(now);
     drawn = drawnKey(s);
@@ -390,16 +516,17 @@ function renderNotices() {
         overdue && page !== "backup" && h("p", { class: "notice" }, state.lastBackupAt ? `Last backup was ${overdue} days ago.` : `${overdue} days of hours and no backup yet.`, h("button", { class: "link", onclick: () => show("backup") }, "Back up")),
     ].filter(n => n instanceof Node));
 }
-// What makes the Today page look different, apart from the seconds.
+// What makes the Today and Reports pages look different, apart from the seconds.
 const drawnKey = (s) => [s.date, s.stale?.id, s.worked].join();
 function tick() {
-    if (page !== "today" || document.hidden)
+    if ((page !== "today" && page !== "reports") || document.hidden)
         return;
     const now = t.nowLocal();
     const s = shown(now);
-    if (drawnKey(s) !== drawn)
+    // Not while typing: that would close the keyboard.
+    if (drawnKey(s) !== drawn && !isTyping())
         render();
-    else if (!pastDay)
+    else if (page === "today" && !pastDay)
         document.getElementById("clock").textContent = clock(iv.workedSeconds(s.today, now));
 }
 // In step with the phone's clock, so that the seconds change when they should.
@@ -417,10 +544,11 @@ function watchForUpdates() {
             location.reload();
     });
     const offer = (worker) => {
-        applyUpdate = () => {
+        applyUpdate = () => void tap(async () => {
+            await saveDrafts();
             updating = true;
             worker.postMessage("update");
-        };
+        });
         renderNotices();
     };
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
@@ -461,12 +589,16 @@ async function start() {
     render();
     tickOnTheSecond();
     document.addEventListener("visibilitychange", () => {
-        if (document.hidden)
+        if (document.hidden) {
+            autosave();
             return;
+        }
         db.load().then(s => {
             state = s;
             if (!isToday(drawnToday))
                 pastDay = null; // left open since an earlier day: start from today
+            else if (isTyping())
+                return;
             render();
         }, (e) => showError(message(e)));
     });

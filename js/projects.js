@@ -3,7 +3,7 @@ import { formatHours } from "./hours.js";
 import { newId, RuleError } from "./model.js";
 export const Colors = ["#4fa3e0", "#62c370", "#f2b134", "#e8743b", "#d9534f", "#c06c84",
     "#9b6fd6", "#3fbfb0", "#8d9aa5"];
-const inOrder = (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
+export const inOrder = (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
 export const projectsWith = (data, status) => data.projects.filter(p => p.status === status).sort(inOrder);
 const get = (data, id) => {
     const p = data.projects.find(x => x.id === id);

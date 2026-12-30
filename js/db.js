@@ -5,7 +5,9 @@ import { nowLocal } from "./time.js";
 const Name = "logline";
 // Step N takes the database from version N to N + 1. Never edit a step that
 // has been published; add a new one. This is the only code that may change
-// existing data on an update.
+// existing data on an update. The requests of the steps are mixed when
+// several run at once: a step that reads rows may get them as they were
+// before the earlier steps.
 const Migrations = [
     db => {
         db.createObjectStore("intervals", { keyPath: "id" });
@@ -14,8 +16,30 @@ const Migrations = [
         db.createObjectStore("meta");
         db.createObjectStore("snapshot"); // what the last restore replaced
     },
+    // 0.3.0: tasks text and the remote flag. What was logged before is office
+    // work, also in the data kept for undoing a restore.
+    (db, tx) => {
+        db.createObjectStore("days", { keyPath: "id" });
+        const rows = tx.objectStore("intervals").openCursor();
+        rows.onsuccess = () => {
+            const cursor = rows.result;
+            if (!cursor)
+                return;
+            cursor.update({ ...cursor.value, remote: false });
+            cursor.continue();
+        };
+        const snapshot = tx.objectStore("snapshot");
+        const last = snapshot.get("last");
+        last.onsuccess = () => {
+            if (!last.result)
+                return;
+            const { data, ...rest } = last.result;
+            const intervals = data.intervals.map((w) => ({ ...w, remote: false }));
+            snapshot.put({ ...rest, data: { ...data, intervals, days: [] } }, "last");
+        };
+    },
 ];
-const Tables = ["intervals", "projects", "allocations"];
+const Tables = ["intervals", "projects", "allocations", "days"];
 const MetaKeys = ["lastBackupAt", "lastChangeAt", "snapshotAt"];
 const Stores = [...Tables, "meta", "snapshot"];
 let connection = null;
@@ -89,6 +113,7 @@ function readState(tx, then) {
                 intervals: rows[0].result,
                 projects: rows[1].result,
                 allocations: rows[2].result,
+                days: rows[3].result,
             },
             lastBackupAt: lastBackupAt, lastChangeAt: lastChangeAt, snapshotAt: snapshotAt,
         });
