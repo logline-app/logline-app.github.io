@@ -156,6 +156,9 @@ export function summary(data) {
 }
 // Days since the data was last safe in a file, or null if no reminder is
 // due: nothing changed since the last backup, or it is under a week old.
+// False for an empty app and for the example data (tools/make_example.py), whose
+// ids are short: every row that is added in the app gets a UUID.
+export const hasOwnRows = (data) => Object.values(data).some((rows) => rows.some(r => r.id.length === 36));
 export function backupOverdueDays(data, lastBackupAt, lastChangeAt, now) {
     if (data.intervals.length === 0 || lastChangeAt === null)
         return null;

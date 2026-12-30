@@ -168,3 +168,8 @@ export function reportTarget(data, period, date, now) {
         : byDays(targetMin, { first: years[0].range.first, last: years.at(-1).range.last });
     return { targetMin, text, differenceMin, soFar, annual };
 }
+// "3 h over by today", "On target"
+export function differenceText({ differenceMin: d, soFar }) {
+    const by = soFar ? " by today" : "";
+    return d === 0 ? `On target${by}` : `${hoursText(Math.abs(d))} ${d > 0 ? "over" : "under"}${by || " the target"}`;
+}

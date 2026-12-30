@@ -1,6 +1,7 @@
 // IndexedDB storage. Every change is one transaction that reads the current
 // rows, applies a rule and writes the rows that differ, so a change is
 // either saved whole or not at all, and never based on stale data.
+import { hasOwnRows } from "./backup.js";
 import { EmptyData } from "./model.js";
 import { nowLocal } from "./time.js";
 const Name = "logline";
@@ -168,18 +169,29 @@ export const markBackedUp = (at) => transact("readwrite", (tx, done) => readStat
     writeState(tx, old, next);
     done(next);
 }));
-function replace(tx, old, data, lastBackupAt) {
-    const kept = { data: old.data, lastBackupAt: old.lastBackupAt };
-    tx.objectStore("snapshot").put(kept, "last");
+function replace(tx, old, data, lastBackupAt, keep = true) {
     const now = nowLocal();
+    if (keep) {
+        const kept = { data: old.data, lastBackupAt: old.lastBackupAt };
+        tx.objectStore("snapshot").put(kept, "last");
+    }
     // Restored from a file that still exists: as if just backed up then.
-    const next = { data, lastBackupAt, lastChangeAt: lastBackupAt ?? now, snapshotAt: now };
+    const next = { data, lastBackupAt, lastChangeAt: lastBackupAt ?? now, snapshotAt: keep ? now : old.snapshotAt };
     writeState(tx, old, next);
     return next;
 }
-// Replaces everything. The replaced data is kept for undoRestore().
-export const restore = (data, exportedAt) => transact("readwrite", (tx, done) => readState(tx, old => done(replace(tx, old, data, exportedAt))));
-// Swaps back what the last restore replaced (so undoing twice redoes it).
+// Replaces everything. The replaced data is kept for undoRestore(), but an
+// empty app or the example data does not take the place of the user's own.
+const replaceAll = (data, lastBackupAt) => transact("readwrite", (tx, done) => readState(tx, old => {
+    const req = tx.objectStore("snapshot").get("last");
+    req.onsuccess = () => guards.get(tx)(() => {
+        const s = req.result;
+        done(replace(tx, old, data, lastBackupAt, hasOwnRows(old.data) || !s || !hasOwnRows(s.data)));
+    });
+}));
+export const restore = (data, exportedAt) => replaceAll(data, exportedAt);
+export const deleteAll = () => replaceAll(EmptyData, null);
+// Swaps back what was last replaced or deleted (so undoing twice redoes it).
 export const undoRestore = () => transact("readwrite", (tx, done) => readState(tx, old => {
     const req = tx.objectStore("snapshot").get("last");
     req.onsuccess = () => guards.get(tx)(() => {

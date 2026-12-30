@@ -333,3 +333,14 @@ dialog::backdrop { background: rgb(4 18 27 / .55); }
 .install h2 { margin-top: 28px; }
 .install ol { padding-left: 24px; }
 .install li { margin: 12px 0; }
+
+/* Manual */
+a { color: var(--accent); }
+a.button { color: inherit; text-decoration: none; }
+.manual { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.manual ul, .manual ol { padding-left: 22px; }
+.manual li { margin: 10px 0; }
+.manual .contents { list-style: none; padding: 0; }
+.manual .contents li { margin: 0; }
+.manual .contents a { display: block; padding: 8px 0; }
+.manual i { font-style: normal; font-weight: 600; }

@@ -1,4 +1,4 @@
-import { backupName, backupOverdueDays, backupText, parseBackup, summary } from "./backup.js";
+import { backupName, backupOverdueDays, backupText, hasOwnRows, parseBackup, summary } from "./backup.js";
 import { Contracts, removeAdjustment, removeContract, saveAdjustment, saveContract } from "./contracts.js";
 import * as days from "./days.js";
 import * as off from "./daysoff.js";
@@ -12,6 +12,7 @@ import * as iv from "./intervals.js";
 import { RuleError } from "./model.js";
 import * as mh from "./myhour.js";
 import * as pr from "./projects.js";
+import { daysPdf, monthsPdf, projectsPdf } from "./reportpdf.js";
 import * as rp from "./reports.js";
 import * as t from "./time.js";
 import { Version } from "./version.js";
@@ -417,21 +418,18 @@ function reportsPage(now) {
         h("header", {}, h("h1", {}, "Reports")),
         balanceLine(now),
         ...periodPicker(today),
-        h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null, report.myHourMinutes > 0 ? hint(myHourPlus(report.myHourMinutes)) : null, ...(target ? [hint(target.text), h("p", { class: fig.toneOf(target.differenceMin) }, differenceText(target))] : [])),
+        h("section", { class: "clock past" }, h("output", {}, hoursText(report.workedMinutes)), h("p", {}, `Worked on ${daysText(report.daysWorked)}`), report.remoteMinutes > 0 ? hint(`Remote ${hoursText(report.remoteMinutes)}${Dot}${daysText(report.remoteDays)}`) : null, report.myHourMinutes > 0 ? hint(myHourPlus(report.myHourMinutes)) : null, ...(target ? [hint(target.text), h("p", { class: fig.toneOf(target.differenceMin) }, fig.differenceText(target))] : [])),
         h("button", { class: "wide", onclick: () => show("graphs") }, "Graphs"),
         has ? section("Projects", null, projectTotals(report)) : hint(`Nothing logged in this ${period}.`),
         has ? section(period === "year" ? "Months" : "Days", null, period !== "year" ? [dayList(report)] : [
             monthList(report, now, m => { openPeriod("month", m, today); scrollTo(0, 0); }),
             ...(target?.annual ? [hint("Months are compared with their working days, the year with the contract's total, which leaves room for vacation.")] : []),
         ]) : null,
+        has ? h("button", { class: "wide", onclick: () => pdfSheet(report, target, name, date, now) }, "Save as PDF") : null,
         has ? h("button", { class: "wide", onclick: () => csvSheet(report, target, name, rp.periodName(period, date)) }, "Save as CSV") : null,
     ].filter(e => e !== null);
 }
 const myHourPlus = (minutes) => (minutes > 0 ? `+ ${hoursText(minutes)} MyHour` : "");
-function differenceText({ differenceMin: d, soFar }) {
-    const by = soFar ? " by today" : "";
-    return d === 0 ? `On target${by}` : `${hoursText(Math.abs(d))} ${d > 0 ? "over" : "under"}${by || " the target"}`;
-}
 function projectTotals(report) {
     const row = (color, name, minutes, days, archived) => h("li", { class: "total" }, swatch(color), h("div", {}, h("span", { class: "name" }, name), hint(`${daysText(days)}${archived ? `${Dot}archived` : ""}`)), h("div", { class: "value" }, h("b", {}, hoursText(minutes)), report.workedMinutes > 0 ? hint(`${rp.percentText(minutes, report.workedMinutes)} %`) : null));
     const rows = report.projects.map(p => row(p.project.color, p.project.name, p.minutes, p.days, p.project.status === "archived"));
@@ -475,6 +473,21 @@ function csvSheet(report, target, name, fileName) {
     ], [
         { text: "Days", kind: "primary", run: file("days", rp.daysCsv) },
         { text: "Projects", kind: "primary", run: file("projects", rp.projectsCsv) },
+    ]);
+}
+// The report as it is on the page behind the sheet.
+function pdfSheet(report, target, name, date, now) {
+    const yearly = period === "year";
+    const table = yearly ? "Months" : "Days";
+    const contents = { report, target, graph: gr.buildGraph(state.data, period, date, now), name, now,
+        monthTarget: (month) => fig.reportTarget(state.data, "month", month, now) };
+    const file = (what, write) => () => shareFile(new File([write(contents)], `logline-${what}-${rp.periodName(period, date)}.pdf`, { type: "application/pdf" }));
+    sheet("Save as PDF", [
+        h("p", {}, `${name}, to print or send: the totals, a graph and ${yearly ? "every month with its project hours"
+            : "every day with its times, project hours and tasks"}, or the totals of each project.`),
+    ], [
+        { text: table, kind: "primary", run: file(table.toLowerCase(), yearly ? monthsPdf : daysPdf) },
+        { text: "Projects", kind: "primary", run: file("projects", projectsPdf) },
     ]);
 }
 // --- Graphs ----------------------------------------------------------------
@@ -820,16 +833,48 @@ function backupPage() {
         if (f)
             void tap(() => restoreFrom(f));
     });
+    const empty = Object.values(state.data).every(rows => rows.length === 0);
+    const isExample = !empty && !hasOwnRows(state.data);
     return [
         h("header", {}, h("h1", {}, "Backup")),
-        h("section", {}, h("p", {}, "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, state.lastBackupAt ? `Last backup: ${t.stampText(state.lastBackupAt)}` : "No backup saved yet."), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint("Choose Save to Files, then iCloud Drive or a folder of your own.")),
-        h("section", {}, h("h2", {}, "Restore"), h("p", {}, "Replaces everything in the app with a backup file."), h("label", { class: "button wide" }, "Choose a backup file", file), state.snapshotAt && h("button", { class: "wide", onclick: () => confirmSheet("Undo the last restore?", `Brings back the hours that were replaced on ${t.stampText(state.snapshotAt)}. Anything logged since then is swapped out.`, "Undo restore", async () => { state = await db.undoRestore(); render(); }) }, "Undo the last restore")),
+        empty && h("section", {}, h("h2", {}, "Example data"), h("p", {}, "A made-up year of work, to see what the reports and graphs look like. Delete it before you log your own hours."), h("button", { class: "wide", onclick: () => void tap(tryExample) }, "Try the example data")),
+        h("section", {}, h("p", {}, "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, isExample ? "The app has the example data now, not hours of your own." : lastBackupText()), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint("Choose Save to Files, then iCloud Drive or a folder of your own.")),
+        h("section", {}, h("h2", {}, "Restore"), h("p", {}, "Replaces everything in the app with a backup file."), h("label", { class: "button wide" }, "Choose a backup file", file), state.snapshotAt && h("button", { class: "wide", onclick: () => confirmSheet("Bring back the replaced data?", `Brings back what was replaced or deleted on ${t.stampText(state.snapshotAt)}. It changes places with what is in the app now, so you can also change back.`, "Bring back", async () => { state = await db.undoRestore(); render(); }) }, "Bring back replaced data")),
         // The only thing about contracts in the app until there is one.
         h("section", {}, h("h2", {}, "Contract"), hasDaysOff() ? null : h("p", {}, "Optional: with your working time contract, Logline also shows how your hours add up to its target, your balance, and a calendar for days off."), h("button", { class: "wide", onclick: () => show("contract") }, hasDaysOff() ? "Contract" : "Set up a contract")),
-        h("section", { class: "about" }, hint(`In the app: ${summary(state.data)}.`), storageSafe === null ? null : hint(storageSafe
+        empty ? null : h("section", {}, h("h2", {}, "Start over"), h("p", {}, `Empties the app${isExample ? ", so that you can log your own hours" : ""}.`), h("button", { class: "danger wide", onclick: deleteSheet }, "Delete everything")),
+        h("section", { class: "about" }, h("a", { class: "button wide", href: "manual.html" }, "Manual"), hint(`In the app: ${summary(state.data)}.`), storageSafe === null ? null : hint(storageSafe
             ? "The phone keeps this data even when it runs low on space."
             : "The phone may clear this data if it runs low on space, so keep backups."), hint(`Logline ${Version}. No account, and nothing is sent anywhere.`)),
-    ];
+    ].filter(e => e instanceof HTMLElement);
+}
+const lastBackupText = () => state.lastBackupAt ? `Last backup: ${t.stampText(state.lastBackupAt)}` : "No backup saved yet.";
+function deleteSheet() {
+    const own = hasOwnRows(state.data);
+    sheet("Delete everything?", [
+        h("p", {}, `${own ? "This is in the app" : "The app has the example data"}: ${summary(state.data)}.`),
+        own && h("p", {}, `${lastBackupText().replace(/\.$/, "")}. "Bring back replaced data" undoes this, but only until something else is deleted or restored.`),
+        own && state.snapshotAt && h("p", {}, `What was replaced on ${t.stampText(state.snapshotAt)} can no longer be brought back after this.`),
+    ], [{
+            text: "Delete everything", kind: "danger",
+            run: async () => {
+                state = await db.deleteAll();
+                render();
+                scrollTo(0, 0);
+            },
+        }]);
+}
+// Only offered while the app is empty. Opens the last month that has hours.
+async function tryExample() {
+    const response = await fetch("logline-example.json").catch(() => null);
+    if (!response?.ok)
+        throw new Error("The example data could not be loaded. Try again while online.");
+    const { data } = parseBackup(await response.text());
+    const now = t.nowLocal();
+    state = await db.restore(data, now);
+    const last = data.intervals.reduce((max, w) => (w.workDate > max ? w.workDate : max), "");
+    show("reports");
+    openPeriod("month", last, iv.workDay(data.intervals, now));
 }
 // Hands a file to the share sheet, or downloads it. False if it was closed
 // without saving. The share sheet must open straight from the tap, so nothing
@@ -917,7 +962,7 @@ function renderNotices() {
     notices.replaceChildren(...[
         errorText && h("p", { class: "notice error" }, errorText),
         applyUpdate && h("p", { class: "notice" }, "A new version is ready. Your hours are kept.", h("button", { class: "link", onclick: applyUpdate }, "Update")),
-        overdue && page !== "backup" && h("p", { class: "notice" }, state.lastBackupAt ? `Last backup was ${overdue} days ago.` : `${overdue} days of hours and no backup yet.`, h("button", { class: "link", onclick: () => show("backup") }, "Back up")),
+        overdue && page !== "backup" && hasOwnRows(state.data) && h("p", { class: "notice" }, state.lastBackupAt ? `Last backup was ${overdue} days ago.` : `${overdue} days of hours and no backup yet.`, h("button", { class: "link", onclick: () => show("backup") }, "Back up")),
     ].filter(n => n instanceof Node));
 }
 // What makes the Today, Reports, Graphs and Balance pages look different, apart from the seconds.

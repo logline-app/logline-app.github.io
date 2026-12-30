@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#eef3f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1d29" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no, date=no">
+<meta name="robots" content="noindex">
+<title>Logline manual</title>
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- <b> is only for texts of the app; tests/manual.test.ts checks that they are there. <i> is for those of the iPhone. -->
+<main class="manual">
+<p><a href="./">Back to Logline</a></p>
+<h1>Logline manual</h1>
+<p>Logline logs your work time on your iPhone. Tap play when you start and pause when you stop. The rest is optional: projects, notes, reports, and a comparison with your contract.</p>
+
+<ul class="contents">
+<li><a href="#install">Install</a></li>
+<li><a href="#day">Log a day</a></li>
+<li><a href="#correct">Correct or add hours</a></li>
+<li><a href="#projects">Projects</a></li>
+<li><a href="#reports">Reports, graphs and files</a></li>
+<li><a href="#contract">Contract and balance</a></li>
+<li><a href="#daysoff">Days off</a></li>
+<li><a href="#backup">Backups</a></li>
+<li><a href="#problems">If something is wrong</a></li>
+</ul>
+
+<section id="install">
+<h2>Install</h2>
+<ol>
+<li>Open <a href="./">logline-app.github.io</a> in Safari.</li>
+<li>Tap <i>Share</i> (the square with an arrow). If you do not see it, tap <i>…</i> first.</li>
+<li>Choose <i>Add to Home Screen</i>. If there is an <i>Open as Web App</i> switch, leave it on. Then tap <i>Add</i>.</li>
+<li>Open Logline from the home screen once while online. After that it works offline.</li>
+</ol>
+<p class="note">Your hours are only on your phone. There is no account, and nothing is sent anywhere. If you delete the app or lose the phone, the hours are gone unless you have a <a href="#backup">backup</a>.</p>
+<p>To look around first, open <b>Backup</b> and tap <b>Try the example data</b>. It loads a made-up year of work. Remove it with <b>Delete everything</b> before you log your own hours.</p>
+</section>
+
+<section id="day">
+<h2>Log a day</h2>
+<ul>
+<li>On <b>Today</b>, tap the round play button when you start and pause when you stop. Do the same for breaks: the time between two intervals is the break. The clock keeps counting when the app is closed.</li>
+<li>Forgot to pause for lunch? <b>+1 h lunch</b> takes an hour out of the day. While you are logging, the hour ends now; otherwise it starts four hours after you began.</li>
+<li>Tap the house beside an interval to mark it as remote work.</li>
+<li>Write what you did under <b>Tasks</b>. It is saved as you type.</li>
+</ul>
+</section>
+
+<section id="correct">
+<h2>Correct or add hours</h2>
+<ul>
+<li>Tap an interval to change its times or delete it. <b>Add</b> beside <b>Intervals</b> adds one you did not log.</li>
+<li>For another day, use the arrows at the top, or tap the date to choose one.</li>
+<li>If you forgot to pause and work is still running the next morning, the round button changes to a warning sign. Tap it and set when you stopped.</li>
+<li>For work past midnight that you did not log, first add it up to 23:59. Then tap the interval and set the real end time: one that is earlier than the start is taken as the next day.</li>
+</ul>
+</section>
+
+<section id="projects">
+<h2>Projects</h2>
+<ul>
+<li>Create projects on the <b>Projects</b> page, with a name, a colour and, if you like, a code.</li>
+<li>On a day, tap <b>Add</b> beside <b>Projects</b>, then divide the hours with − and +, half an hour at a time. Tap the number to type it, for example 7.5 or 7,5.</li>
+<li>The line below shows how much of the day is still untagged. You cannot add more project hours than you have worked.</li>
+<li><b>Archive</b> a project when it ends. Its hours stay in the reports. Only a project without hours can be deleted.</li>
+</ul>
+</section>
+
+<section id="reports">
+<h2>Reports, graphs and files</h2>
+<ul>
+<li><b>Reports</b> shows a week, month or year: hours worked, remote work, and each project's hours and share. Tap a day to open it, or a month of a year to see its days.</li>
+<li><b>Graphs</b> shows when you worked each day and how the hours add up.</li>
+<li><b>Save as PDF</b> makes a file to print or send. Emoji and letters outside the Western European alphabets are not shown in it.</li>
+<li><b>Save as CSV</b> makes a file for Excel and other spreadsheets. Leave <b>Decimal comma (7,5)</b> on if your Excel uses Finnish settings.</li>
+</ul>
+</section>
+
+<section id="contract">
+<h2>Contract and balance</h2>
+<p>Optional. With your contract, Logline also shows when today's work is done, how far you are in the week, month and year, and how many hours you are over or under. To begin, open <b>Backup</b> and tap <b>Set up a contract</b>, then <b>Add</b>.</p>
+<ul>
+<li><b>Annual working time</b> is a total for the year (kokonaistyöaika). Give the hours a year and the length of a full day. Both are in your contract.</li>
+<li><b>Regular working hours</b> are the same on every working day. Give the length of a full day and, if you work part-time, the percentage.</li>
+<li><b>Starts:</b> if you begin to use Logline in the middle of a contract, use the first day you log. Otherwise the days before it count as not worked. If you already had a balance then, enter it under <b>Balance adjustments</b> on that day.</li>
+<li>When your contract changes, add a new one. Do not change the old one, or past figures change too.</li>
+</ul>
+<p>After that:</p>
+<ul>
+<li><b>Today</b> shows when the day is done, and a progress bar. Tap the bar to switch between year, month and week.</li>
+<li><b>Reports</b> shows the target of each period and, at the top, your <b>Balance</b>. Tap it to see the years.</li>
+<li>Finnish public holidays are not working days. Christmas Eve and Midsummer Eve are counted as days off too.</li>
+<li><b>MyHour</b> is up to an hour a week of wellbeing time that counts as worked. If you have it, tick it in the contract. You can then log it at the end of <b>Today</b>, from Monday to Friday; an unused one is lost after Friday.</li>
+</ul>
+</section>
+
+<section id="daysoff">
+<h2>Days off</h2>
+<p>The <b>Days off</b> page appears once you have a contract. Choose <b>Vacation</b>, <b>Sick</b> or <b>Other</b> and tap the days, also in advance. Tap a day again to remove the mark. <b>Half days</b> marks half of a day.</p>
+<ul>
+<li>Days off lower the target of the week and month.</li>
+<li>With annual working time, vacation does not change the year's total, because the total already leaves room for it. Sick days count as worked.</li>
+</ul>
+</section>
+
+<section id="backup">
+<h2>Backups</h2>
+<ul>
+<li>On <b>Backup</b>, tap <b>Save a backup</b>, then choose <i>Save to Files</i> and iCloud Drive or a folder of your own. Logline reminds you when the last backup is a week old.</li>
+<li>To move to a new phone, save a backup, install Logline on the new phone and tap <b>Choose a backup file</b> there. Restoring replaces everything in the app.</li>
+<li><b>Bring back replaced data</b> undoes the last restore or <b>Delete everything</b>. Only one earlier state is kept, so save a backup before you replace your own hours.</li>
+<li>Hours are not synchronised between devices.</li>
+</ul>
+</section>
+
+<section id="problems">
+<h2>If something is wrong</h2>
+<ul>
+<li><b>A new version is ready.</b> Tap <b>Update</b>. Your hours are kept.</li>
+<li><b>Logline could not open your hours.</b> Close the app and open it again. Do not delete it from the home screen: that deletes the hours.</li>
+<li>Safari shows how to install Logline instead of your hours: open it from the home screen. The hours are only there.</li>
+<li>The balance shows a large minus: the contract probably starts before the first day you logged. See <a href="#contract">Contract and balance</a>.</li>
+</ul>
+<p>When you report a problem, include the version number at the bottom of <b>Backup</b>.</p>
+</section>
+<p><a href="./">Back to Logline</a></p>
+</main>
+</body>
+</html>
