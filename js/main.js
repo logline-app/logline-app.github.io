@@ -11,6 +11,7 @@ import { installPage } from "./install.js";
 import * as iv from "./intervals.js";
 import { RuleError } from "./model.js";
 import * as mh from "./myhour.js";
+import { handleBack, isAndroid, syncHistory } from "./platform.js";
 import * as pr from "./projects.js";
 import { daysPdf, monthsPdf, projectsPdf } from "./reportpdf.js";
 import * as rp from "./reports.js";
@@ -22,6 +23,7 @@ const notices = document.getElementById("notices");
 let state;
 let page = "today";
 let pastDay = null; // open on the Today page instead of today
+let fromReports = false; // a day opened there; Android's Back returns to it
 let period = "month"; // of Reports and Graphs
 let reportDate = null; // in the period shown; null: the current one
 let offMonth = null; // a date in the month of the Days off page; null: this one
@@ -449,7 +451,7 @@ function dayList(report) {
         const times = d.start && `${t.timeText(d.start, d.date)} – ${d.end ? t.timeText(d.end, d.date) : "running"}`;
         const remote = d.remoteMinutes === 0 ? ""
             : d.remoteMinutes < d.workedMinutes ? `Remote ${hoursText(d.remoteMinutes)}` : "Remote";
-        return entry(t.dateText(d.date), d.start ? hoursText(d.workedMinutes) : "", [[times, remote, myHourPlus(d.myHourMinutes)].filter(Boolean).join(Dot), projectsText(d.projects)], d.tasks, () => { page = "today"; openDay(d.date); });
+        return entry(t.dateText(d.date), d.start ? hoursText(d.workedMinutes) : "", [[times, remote, myHourPlus(d.myHourMinutes)].filter(Boolean).join(Dot), projectsText(d.projects)], d.tasks, () => { page = "today"; fromReports = true; openDay(d.date); });
     }));
 }
 function monthList(report, now, open) {
@@ -685,7 +687,7 @@ function contractPage(now) {
     const periods = [...state.data.contracts].sort((a, b) => (a.start < b.start ? 1 : -1));
     const adjustments = [...state.data.adjustments].sort((a, b) => (a.workDate < b.workDate ? 1 : -1));
     return [
-        h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show(hasDaysOff() ? "daysoff" : "backup") }, icon("previous")), h("div", {}, h("h1", {}, "Contract"))),
+        h("header", { class: "day" }, h("button", { class: "arrow", label: "Back", onclick: () => show(parentOf("contract")) }, icon("previous")), h("div", {}, h("h1", {}, "Contract"))),
         section("Contracts", ["Add", () => contractSheet(null)], [
             periods.length ? h("ul", { class: "card" }, ...periods.map(c => entry(`From ${withYear(c.start)}`, "", [contractText(c)], "", () => contractSheet(c)))) : hint("No contract yet."),
             gapHint(fig.balance(state.data, now)),
@@ -825,8 +827,11 @@ function projectSheet(p, added) {
     sheet(p ? "Edit project" : "New project", [field("Name", name), field("Code (optional)", code), colors], actions);
 }
 // --- Backup ----------------------------------------------------------------
+// Android goes by the type alone, and files from a cloud drive or a chat
+// often have a vague one.
+const BackupTypes = ".json,application/json" + (isAndroid ? ",text/plain,application/octet-stream" : "");
 function backupPage() {
-    const file = h("input", { type: "file", accept: ".json,application/json", class: "file", label: "Backup file" });
+    const file = h("input", { type: "file", accept: BackupTypes, class: "file", label: "Backup file" });
     file.addEventListener("change", () => {
         const f = file.files?.[0];
         file.value = ""; // so that the same file can be chosen again
@@ -838,7 +843,11 @@ function backupPage() {
     return [
         h("header", {}, h("h1", {}, "Backup")),
         empty && h("section", {}, h("h2", {}, "Example data"), h("p", {}, "A made-up year of work, to see what the reports and graphs look like. Delete it before you log your own hours."), h("button", { class: "wide", onclick: () => void tap(tryExample) }, "Try the example data")),
-        h("section", {}, h("p", {}, "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, isExample ? "The app has the example data now, not hours of your own." : lastBackupText()), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint("Choose Save to Files, then iCloud Drive or a folder of your own.")),
+        h("section", {}, h("p", {}, isAndroid
+            ? "Your hours are only on this phone. If you uninstall Logline, clear Chrome's site data or lose the phone, they can be gone unless you have a backup file."
+            : "Your hours are only on this phone. If you delete Logline from the home screen or lose the phone, they are gone unless you have a backup file."), h("p", { id: "last-backup" }, isExample ? "The app has the example data now, not hours of your own." : lastBackupText()), h("button", { class: "primary wide", onclick: () => void tap(backUp) }, "Save a backup"), hint(isAndroid
+            ? "Choose a cloud drive if the phone asks where to. Otherwise the file goes to Downloads: copy it off the phone."
+            : "Choose Save to Files, then iCloud Drive or a folder of your own.")),
         h("section", {}, h("h2", {}, "Restore"), h("p", {}, "Replaces everything in the app with a backup file."), h("label", { class: "button wide" }, "Choose a backup file", file), state.snapshotAt && h("button", { class: "wide", onclick: () => confirmSheet("Bring back the replaced data?", `Brings back what was replaced or deleted on ${t.stampText(state.snapshotAt)}. It changes places with what is in the app now, so you can also change back.`, "Bring back", async () => { state = await db.undoRestore(); render(); }) }, "Bring back replaced data")),
         // The only thing about contracts in the app until there is one.
         h("section", {}, h("h2", {}, "Contract"), hasDaysOff() ? null : h("p", {}, "Optional: with your working time contract, Logline also shows how your hours add up to its target, your balance, and a calendar for days off."), h("button", { class: "wide", onclick: () => show("contract") }, hasDaysOff() ? "Contract" : "Set up a contract")),
@@ -926,8 +935,14 @@ const Pages = [["today", "today", "Today"], ["reports", "reports", "Reports"], [
     ["projects", "projects", "Projects"], ["backup", "backup", "Backup"]];
 // The Days off tab is there once it is needed.
 const hasDaysOff = () => state.data.contracts.length + state.data.daysOff.length > 0;
+// Where Back leads.
+const parentOf = (p) => p === "graphs" || p === "balance" ? "reports" : p === "contract" ? (hasDaysOff() ? "daysoff" : "backup") : "today";
+const isSubpage = () => (page === "today" ? fromReports : parentOf(page) !== "today");
+// How many times Android's Back can be used before it leaves the app.
+const backLevel = () => (isSubpage() ? 2 : page !== "today" || pastDay ? 1 : 0);
 function show(next) {
     page = next;
+    fromReports = false;
     pastDay = null; // the Today tab leads back to today
     offMonth = null;
     render();
@@ -956,6 +971,7 @@ function render() {
     drawn = drawnKey(s);
     drawnToday = s.date;
     renderNotices();
+    syncHistory();
 }
 function renderNotices() {
     const overdue = state && backupOverdueDays(state.data, state.lastBackupAt, state.lastChangeAt, t.nowLocal());
@@ -1023,6 +1039,7 @@ function watchForUpdates() {
     }).catch(() => undefined); // offline before the first install finished
 }
 async function start() {
+    document.documentElement.classList.toggle("android", isAndroid);
     const installed = navigator.standalone === true
         || matchMedia("(display-mode: standalone)").matches;
     // On the development computer the app runs in a tab.
@@ -1036,11 +1053,12 @@ async function start() {
         state = await db.load();
     }
     catch (e) {
-        view.replaceChildren(h("section", {}, h("h1", {}, "Logline could not open your hours"), h("p", { class: "error" }, message(e)), h("p", {}, "Close the app and open it again. Do not delete it from the home screen: that would delete the hours."), h("button", { class: "primary wide", onclick: () => location.reload() }, "Try again")));
+        view.replaceChildren(h("section", {}, h("h1", {}, "Logline could not open your hours"), h("p", { class: "error" }, message(e)), h("p", {}, "Close the app and open it again. Do not delete it from the home screen or clear its data: that would delete the hours."), h("button", { class: "primary wide", onclick: () => location.reload() }, "Try again")));
         return;
     }
     tabs.hidden = false;
     render();
+    handleBack(backLevel, () => show(page === "today" && fromReports ? "reports" : parentOf(page)));
     tickOnTheSecond();
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
@@ -1056,7 +1074,7 @@ async function start() {
             render();
         }, (e) => showError(message(e)));
     });
-    // Safari grants this to home screen apps without asking. No guarantee.
+    // Safari and Chrome grant this to home screen apps without asking. No guarantee.
     if (navigator.storage?.persist) {
         storageSafe = await navigator.storage.persist().catch(() => false);
         if (page === "backup")

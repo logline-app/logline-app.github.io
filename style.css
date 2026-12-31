@@ -33,6 +33,8 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Pulling down would reload the app in Chrome. */
+html.android { overscroll-behavior-y: contain; }
 [hidden] { display: none !important; }
 body {
   margin: 0;

@@ -13,11 +13,11 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- <b> is only for texts of the app; tests/manual.test.ts checks that they are there. <i> is for those of the iPhone. -->
+<!-- <b> is only for texts of the app; tests/manual.test.ts checks that they are there. <i> is for those of the phone. -->
 <main class="manual">
 <p><a href="./">Back to Logline</a></p>
 <h1>Logline manual</h1>
-<p>Logline logs your work time on your iPhone. Tap play when you start and pause when you stop. The rest is optional: projects, notes, reports, and a comparison with your contract.</p>
+<p>Logline logs your work time on your iPhone or Android phone. Tap play when you start and pause when you stop. The rest is optional: projects, notes, reports, and a comparison with your contract.</p>
 
 <ul class="contents">
 <li><a href="#install">Install</a></li>
@@ -33,13 +33,20 @@
 
 <section id="install">
 <h2>Install</h2>
+<h3>iPhone</h3>
 <ol>
 <li>Open <a href="./">logline-app.github.io</a> in Safari.</li>
 <li>Tap <i>Share</i> (the square with an arrow). If you do not see it, tap <i>…</i> first.</li>
 <li>Choose <i>Add to Home Screen</i>. If there is an <i>Open as Web App</i> switch, leave it on. Then tap <i>Add</i>.</li>
-<li>Open Logline from the home screen once while online. After that it works offline.</li>
 </ol>
-<p class="note">Your hours are only on your phone. There is no account, and nothing is sent anywhere. If you delete the app or lose the phone, the hours are gone unless you have a <a href="#backup">backup</a>.</p>
+<h3>Android</h3>
+<ol>
+<li>Open <a href="./">logline-app.github.io</a> in Chrome.</li>
+<li>Tap <b>Install Logline</b>. If there is no such button, tap <i>⋮</i> and choose <i>Install app</i> or <i>Add to Home screen</i>.</li>
+<li>Tap <i>Install</i>.</li>
+</ol>
+<p>Then open Logline from the home screen once while online. After that it works offline.</p>
+<p class="note">Your hours are only on your phone. There is no account, and nothing is sent anywhere. If you delete the app or lose the phone, the hours are gone unless you have a <a href="#backup">backup</a>. On Android, clearing Chrome's site data deletes them too.</p>
 <p>To look around first, open <b>Backup</b> and tap <b>Try the example data</b>. It loads a made-up year of work. Remove it with <b>Delete everything</b> before you log your own hours.</p>
 </section>
 
@@ -113,8 +120,8 @@
 <section id="backup">
 <h2>Backups</h2>
 <ul>
-<li>On <b>Backup</b>, tap <b>Save a backup</b>, then choose <i>Save to Files</i> and iCloud Drive or a folder of your own. Logline reminds you when the last backup is a week old.</li>
-<li>To move to a new phone, save a backup, install Logline on the new phone and tap <b>Choose a backup file</b> there. Restoring replaces everything in the app.</li>
+<li>On <b>Backup</b>, tap <b>Save a backup</b>. On an iPhone, choose <i>Save to Files</i> and iCloud Drive or a folder of your own. On Android, choose a cloud drive if the phone asks; otherwise the file goes to <i>Downloads</i>, and you should copy it off the phone. Logline reminds you when the last backup is a week old.</li>
+<li>To move to a new phone, also between iPhone and Android, save a backup, install Logline on the new phone and tap <b>Choose a backup file</b> there. Restoring replaces everything in the app.</li>
 <li><b>Bring back replaced data</b> undoes the last restore or <b>Delete everything</b>. Only one earlier state is kept, so save a backup before you replace your own hours.</li>
 <li>Hours are not synchronised between devices.</li>
 </ul>
@@ -124,8 +131,8 @@
 <h2>If something is wrong</h2>
 <ul>
 <li><b>A new version is ready.</b> Tap <b>Update</b>. Your hours are kept.</li>
-<li><b>Logline could not open your hours.</b> Close the app and open it again. Do not delete it from the home screen: that deletes the hours.</li>
-<li>Safari shows how to install Logline instead of your hours: open it from the home screen. The hours are only there.</li>
+<li><b>Logline could not open your hours.</b> Close the app and open it again. Do not delete it from the home screen or clear its data: that deletes the hours.</li>
+<li>The browser shows how to install Logline instead of your hours: open it from the home screen.</li>
 <li>The balance shows a large minus: the contract probably starts before the first day you logged. See <a href="#contract">Contract and balance</a>.</li>
 </ul>
 <p>When you report a problem, include the version number at the bottom of <b>Backup</b>.</p>
